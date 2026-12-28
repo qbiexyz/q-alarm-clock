@@ -1,0 +1,171 @@
+package xyz.qbie.qalarm
+
+import android.Manifest
+import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
+import androidx.core.app.NotificationCompat
+import androidx.core.net.toUri
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+
+internal const val RING_CHANNEL = "alarms"
+internal const val LIVE_CHANNEL = "live"
+internal const val PAGE = "page"
+internal const val SIGNAL_KEY = "key"
+internal const val RING_ID = 2
+internal const val PROBE_ID = 1
+internal const val DUE = "xyz.qbie.qalarm.DUE"
+private const val IMMUTABLE = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+private const val WATCH_ID = 4
+private const val TIMER_ID = 5
+
+// AlarmManager can deliver a getForegroundService() command after cancellation
+// or just as another reminder takes priority. Even an immediate stopSelf()
+// without promotion can terminate the entire process, including its real alarm.
+internal fun Service.discardForegroundRequest(channel: String, id: Int, startId: Int) {
+    val notice = NotificationCompat.Builder(this, channel)
+        .setSmallIcon(R.drawable.ic_alarm)
+        .setContentTitle(getString(R.string.app_name))
+        .setSilent(true)
+        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
+        .build()
+    startForeground(id, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+    stopForeground(Service.STOP_FOREGROUND_REMOVE)
+    stopSelf(startId)
+}
+
+internal fun Context.openClock(page: Int): PendingIntent = PendingIntent.getActivity(this, page + 10,
+    Intent(this, MainActivity::class.java).putExtra(PAGE, page)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), IMMUTABLE)
+
+internal fun Context.ringScreen() = Intent(this, RingingActivity::class.java)
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+internal fun Context.reply(key: String, answer: Answer) = Intent(this, RingingService::class.java)
+    .setAction(answer.name).setData("qalarm://answer/$key".toUri()).putExtra(SIGNAL_KEY, key)
+
+internal fun ringInApp(resumed: Int, interactive: Boolean, locked: Boolean): Boolean =
+    resumed > 0 && interactive && !locked
+
+internal class ClockNotices(private val app: Context) {
+    private val manager = requireNotNull(app.getSystemService(NotificationManager::class.java))
+    private var resumed = 0
+
+    // Each resumed screen either displays the queue or opens RingingActivity.
+    // Count instead of holding references, including during multi-window use.
+    fun track(owner: LifecycleOwner) {
+        owner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onResume(owner: LifecycleOwner) { resumed++ }
+            override fun onPause(owner: LifecycleOwner) { resumed-- }
+        })
+    }
+
+    val enabled get() = manager.areNotificationsEnabled() &&
+        manager.getNotificationChannel(RING_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    val highPriority get() = (manager.getNotificationChannel(RING_CHANNEL)?.importance
+        ?: NotificationManager.IMPORTANCE_HIGH) >= NotificationManager.IMPORTANCE_HIGH
+    val liveEnabled get() = manager.getNotificationChannel(LIVE_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    val fullScreen get() = Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()
+
+    init {
+        manager.createNotificationChannels(listOf(
+            NotificationChannel(RING_CHANNEL, "鬧鐘與計時結束", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            },
+            NotificationChannel(LIVE_CHANNEL, "碼錶與倒數進度", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(false)
+            }
+        ))
+    }
+
+    fun ringing(head: Signal, size: Int, snooze: Int): Notification {
+        val show = PendingIntent.getActivity(app, 40, app.ringScreen(), IMMUTABLE)
+        fun action(answer: Answer) = PendingIntent.getService(app, 0, app.reply(head.key, answer), IMMUTABLE)
+        val inApp = ringInApp(resumed,
+            app.getSystemService(PowerManager::class.java)?.isInteractive == true,
+            app.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false)
+        val prefix = if (head.timer) "計時結束" else if (head.snoozed) "貪睡" else "鬧鐘"
+        val extra = if (size > 1) "  ·  還有 ${size - 1} 個" else ""
+        return NotificationCompat.Builder(app, RING_CHANNEL)
+            .setSmallIcon(R.drawable.ic_alarm)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setContentTitle(head.title)
+            .setContentText("$prefix  ${head.at.atZoneOf().format(hm)}$extra")
+            .setWhen(head.at)
+            .setContentIntent(show)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setOngoing(true)
+            .apply {
+                // Avoid a persistent heads-up panel over our own controls. This
+                // affects notification presentation only, never AlarmSound.
+                if (inApp) setSilent(true) else setFullScreenIntent(show, true)
+                if (!head.timer) addAction(0, "貪睡 $snooze 分鐘", action(Answer.NAP))
+                if (head.timer) addAction(0, "停止", action(Answer.STOP))
+                else addAction(0, "滑動停止", show)
+            }.build()
+    }
+
+    private fun live(title: String, stamp: Long, timer: Boolean): Notification {
+        val page = if (timer) 2 else 1
+        val at = System.currentTimeMillis() + stamp - SystemClock.elapsedRealtime()
+        return Notification.Builder(app, LIVE_CHANNEL)
+            .setSmallIcon(R.drawable.ic_alarm)
+            .setCategory(Notification.CATEGORY_STOPWATCH)
+            .setContentTitle(title)
+            .setContentIntent(app.openClock(page))
+            .setWhen(at)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(timer)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .apply {
+                if (Build.VERSION.SDK_INT >= 36 &&
+                    Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
+                    setRequestPromotedOngoing(true)
+                }
+            }
+            .build()
+    }
+
+    fun refresh(old: ClockData, data: ClockData, force: Boolean) {
+        if (app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ||
+            !manager.areNotificationsEnabled()) {
+            manager.cancel(WATCH_ID)
+            old.timers.forEach { manager.cancel(it.id, TIMER_ID) }
+            return
+        }
+        if (force || old.watch != data.watch) {
+            val watch = data.watch
+            if (watch.start == 0L) manager.cancel(WATCH_ID)
+            else {
+                val label = if (watch.laps.isEmpty()) "碼錶" else "碼錶  ·  第 ${watch.laps.size + 1} 圈"
+                manager.notify(WATCH_ID, live(label, watch.start - watch.elapsed, false))
+            }
+        }
+        val started = data.timers.filter { it.end > 0 }
+        for (timer in old.timers) {
+            if (started.none { it.id == timer.id }) manager.cancel(timer.id, TIMER_ID)
+        }
+        for (timer in started) {
+            if (force || timer !in old.timers) {
+                manager.notify(timer.id, TIMER_ID, live(timer.label, timer.end, true))
+            }
+        }
+    }
+}

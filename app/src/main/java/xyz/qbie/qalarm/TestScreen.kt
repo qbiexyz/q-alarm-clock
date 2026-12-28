@@ -7,6 +7,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -31,8 +33,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
-private val dawn = darkColorScheme(
+internal val dawn = darkColorScheme(
     background = Color(0xFF0C1220),
+    surface = Color(0xFF161F30),
+    onSurface = Color(0xFFF8F6F2),
+    surfaceVariant = Color(0xFF222F46),
+    surfaceContainer = Color(0xFF161F30),
+    surfaceContainerLow = Color(0xFF10192A),
+    surfaceContainerHigh = Color(0xFF202C41),
+    surfaceContainerHighest = Color(0xFF2B3850),
+    primaryContainer = Color(0xFF55391E),
+    onPrimaryContainer = Color(0xFFFFDDBA),
+    secondary = Color(0xFFFFD6AB),
+    outline = Color(0xFF8592A8),
     onBackground = Color(0xFFF8F6F2),
     primary = Color(0xFFFFBC78),
     onPrimary = Color(0xFF311900),
@@ -47,6 +60,7 @@ private val dawn = darkColorScheme(
 @Composable
 internal fun TestScreen(
     state: TestState,
+    onBack: () -> Unit,
     onNow: () -> Unit,
     onSchedule: () -> Unit,
     onStop: () -> Unit,
@@ -73,6 +87,7 @@ internal fun TestScreen(
                         .padding(top = 12.dp, bottom = 24.dp),
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
                         Text(
                             buildAnnotatedString {
                                 withStyle(SpanStyle(color = dawn.primary)) { append("Q") }
@@ -193,11 +208,11 @@ private fun TestDetails(state: TestState, active: Boolean, onFix: () -> Unit, on
         )
         Text("${state.level}%", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = dawn.primary)
     }
+    val slider = rememberSliderState(state.level.toFloat(), 0, 10f..100f)
     Slider(
-        value = state.level.toFloat(),
-        valueRange = 10f..100f,
+        state = slider,
         enabled = !active,
-        onValueChange = { onVolume(it.roundToInt()) },
+        onValueChange = { slider.value = it; onVolume(it.roundToInt()) },
         modifier = Modifier.semantics {
             contentDescription = "測試音量"
             stateDescription = "${state.level}%"
@@ -256,7 +271,7 @@ private fun ActionIcon(action: Action) {
 
 // A decorative waveform, independent of microphone input or output measurements.
 @Composable
-private fun Sunrise(ringing: Boolean, modifier: Modifier) {
+internal fun Sunrise(ringing: Boolean, modifier: Modifier) {
     Canvas(modifier) {
         val u = minOf(size.width / 320f, size.height / 132f)
         val horizon = Offset(center.x, center.y + 16 * u)

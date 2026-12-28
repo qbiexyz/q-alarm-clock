@@ -15,3 +15,9 @@ local.properties
 *.idsig
 .env*
 captures/
+*.flac
+*.FLAC
+*.wav
+*.mp3
+*.m4a
+*.ogg

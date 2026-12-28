@@ -1,0 +1,9 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="160dp" android:minHeight="110dp"
+    android:targetCellWidth="3" android:targetCellHeight="2"
+    android:minResizeWidth="146dp" android:minResizeHeight="102dp"
+    android:initialLayout="@layout/morning_widget"
+    android:previewLayout="@layout/morning_widget"
+    android:description="@string/widget_description"
+    android:updatePeriodMillis="0" android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" />

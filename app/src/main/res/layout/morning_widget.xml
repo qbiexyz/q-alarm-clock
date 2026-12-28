@@ -1,0 +1,25 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:gravity="center" android:orientation="vertical"
+    android:paddingHorizontal="8dp" android:paddingVertical="6dp"
+    android:background="@drawable/widget_face">
+    <TextClock
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:gravity="center" android:format12Hour="@string/widget_date"
+        android:format24Hour="@string/widget_date" android:textColor="#C4D0E5"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp"
+        android:autoSizeMaxTextSize="16sp" android:maxLines="1" android:includeFontPadding="false" />
+    <TextClock
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="2.7"
+        android:gravity="center" android:format12Hour="@string/widget_time"
+        android:format24Hour="@string/widget_time" android:textColor="#FFF9F1"
+        android:fontFeatureSettings="tnum" android:fontFamily="sans-serif-medium"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="22sp"
+        android:autoSizeMaxTextSize="72sp" android:maxLines="1" android:includeFontPadding="false" />
+    <TextView
+        android:id="@+id/next" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:gravity="center"
+        android:text="@string/widget_next" android:textColor="#FFBC78"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp"
+        android:autoSizeMaxTextSize="16sp" android:maxLines="1" android:includeFontPadding="false" />
+</LinearLayout>

@@ -1,0 +1,477 @@
+package xyz.qbie.qalarm
+
+import android.os.SystemClock
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+@Composable
+internal fun StopwatchPage(watch: Watch, onChange: (Watch) -> Unit) {
+    val running = watch.start != 0L
+    var confirmReset by rememberSaveable { mutableStateOf(false) }
+    val splits = remember(watch.laps) { watch.splits() }
+    val fastest = remember(splits) { splits.minOrNull() }
+    val slowest = remember(splits) { splits.maxOrNull() }
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val sideBySide = maxHeight < 380.dp && maxWidth >= 500.dp
+        val dialSize = if (sideBySide) (maxHeight - 24.dp).coerceIn(156.dp, minOf(264.dp, maxWidth * .4f))
+            else (maxHeight * .49f).coerceIn(210.dp, 320.dp)
+                .coerceAtMost((maxWidth - 40.dp).coerceAtLeast(120.dp))
+        Row(Modifier.widthIn(max = if (sideBySide) 840.dp else 560.dp).fillMaxWidth().fillMaxHeight(),
+            verticalAlignment = if (sideBySide) Alignment.CenterVertically else Alignment.Top) {
+            if (sideBySide) WatchDial(watch, Modifier.padding(start = 20.dp).size(dialSize))
+            LazyColumn(
+                Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                item {
+                    if (!sideBySide) {
+                        WatchDial(watch, Modifier.size(dialSize))
+                        Spacer(Modifier.height(24.dp))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FilledTonalButton(
+                            modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                            enabled = if (running) splits.size < MAX_LAPS else watch.elapsed > 0,
+                            onClick = {
+                                when {
+                                    running -> onChange(watch.lap(SystemClock.elapsedRealtime()))
+                                    splits.isNotEmpty() -> confirmReset = true
+                                    else -> onChange(Watch())
+                                }
+                            },
+                        ) {
+                            Text(if (running) "分圈" else "重設", fontSize = 17.sp)
+                        }
+                        Button(
+                            onClick = { onChange(watch.toggle(SystemClock.elapsedRealtime())) },
+                            modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                        ) {
+                            Text(
+                                when {
+                                    running -> "暫停"
+                                    watch.elapsed > 0 -> "繼續"
+                                    else -> "開始"
+                                },
+                                fontSize = 17.sp,
+                            )
+                        }
+                    }
+                    if (splits.size >= MAX_LAPS) {
+                        Text("已記錄 $MAX_LAPS 圈，碼錶仍可繼續計時。", Modifier.padding(top = 16.dp))
+                    }
+                }
+                if (splits.isNotEmpty()) {
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("分圈", Modifier.weight(.8f))
+                            Text("單圈時間", Modifier.weight(1f), textAlign = TextAlign.End)
+                            Text("累計時間", Modifier.weight(1f), textAlign = TextAlign.End)
+                        }
+                    }
+                    items(splits.size, key = { "lap-${splits.size - it}" }) { offset ->
+                        val index = splits.lastIndex - offset
+                        val rank = when {
+                            fastest == slowest -> ""
+                            splits[index] == fastest -> "最快"
+                            splits[index] == slowest -> "最慢"
+                            else -> ""
+                        }
+                        val color = when (rank) {
+                            "最快" -> MaterialTheme.colorScheme.primary
+                            "最慢" -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onBackground
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("${index + 1}  $rank", Modifier.weight(.8f), color = color)
+                            LapTime(splits[index], Modifier.weight(1f), color)
+                            LapTime(watch.laps[index], Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (confirmReset) {
+        ConfirmRemoval("重設碼錶", "將清除這次計時和 ${splits.size} 筆分圈紀錄。", "重設",
+            onCancel = { confirmReset = false },
+            onConfirm = { confirmReset = false; onChange(Watch()) },
+        )
+    }
+}
+
+@Composable
+private fun LapTime(ms: Long, modifier: Modifier, color: Color) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.CenterEnd) {
+        val digits = stopwatchDigits(ms)
+        val size = with(LocalDensity.current) {
+            minOf(16.sp.toDp(), maxWidth / (digits.length * .64f)).toSp()
+        }
+        Text(digits, fontFamily = FontFamily.Monospace, fontSize = size, letterSpacing = 0.sp, color = color)
+    }
+}
+
+@Composable
+private fun WatchDial(watch: Watch, modifier: Modifier) {
+    var now by remember(watch.start) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(watch.start) {
+        if (watch.start > 0) {
+            while (true) withFrameMillis { now = SystemClock.elapsedRealtime() }
+        }
+    }
+    val elapsed = watch.elapsedAt(now)
+    val digits = stopwatchDigits(elapsed)
+    val accent = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val rail = MaterialTheme.colorScheme.outlineVariant
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 4.dp.toPx()
+            val top = Offset(stroke, stroke)
+            val bounds = Size(size.width - stroke * 2, size.height - stroke * 2)
+            val angle = (elapsed % 60_000L) * .006f
+            drawArc(rail, -90f, 360f, false, top, bounds, style = Stroke(stroke))
+            drawArc(accent, -90f, angle, false, top, bounds, style = Stroke(stroke, cap = StrokeCap.Round))
+            repeat(60) { i ->
+                val major = i % 5 == 0
+                rotate(i * 6f) {
+                    drawLine(
+                        if (major) muted else rail, Offset(center.x, 12.dp.toPx()),
+                        Offset(center.x, (if (major) 22.dp else 17.dp).toPx()),
+                        if (major) 2.dp.toPx() else 1.dp.toPx(), StrokeCap.Round,
+                    )
+                }
+            }
+            rotate(angle) { drawCircle(accent, 4.dp.toPx(), Offset(center.x, stroke)) }
+        }
+        // Fit the dial in physical space, then use Android's nonlinear font conversion.
+        val density = LocalDensity.current
+        val font = (maxWidth - 58.dp).coerceAtLeast(20.dp) / ((digits.length - .8f) * .62f)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                when {
+                    watch.start > 0 -> "計時中"
+                    watch.elapsed > 0 -> "已暫停"
+                    else -> "準備計時"
+                },
+                color = muted, style = MaterialTheme.typography.labelLarge,
+            )
+            Text(
+                buildAnnotatedString {
+                    append(digits.dropLast(3))
+                    withStyle(SpanStyle(color = accent, fontSize = with(density) { (font * .66f).toSp() })) {
+                        append(digits.takeLast(3))
+                    }
+                },
+                fontFamily = FontFamily.Monospace, fontSize = with(density) { font.toSp() },
+                lineHeight = with(density) { (font * 1.2f).toSp() },
+                letterSpacing = 0.sp, maxLines = 1,
+            )
+            if (watch.laps.isNotEmpty() && watch.laps.size < MAX_LAPS) {
+                Text("第 ${watch.laps.size + 1} 圈", color = muted, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TimerPage(
+    timers: List<TimerItem>,
+    presets: List<Int>,
+    canSchedule: Boolean,
+    onTimers: (List<TimerItem>) -> Unit,
+    onPresets: (List<Int>) -> Unit,
+) {
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
+    val showEditor = adding || timers.isEmpty()
+    val scroll = rememberLazyListState()
+    val focus = LocalFocusManager.current
+    fun start(label: String, seconds: Int) {
+        if (!canSchedule || timers.size >= MAX_TIMERS) return
+        focus.clearFocus()
+        val timer = TimerItem.start(label, seconds, SystemClock.elapsedRealtime())
+        onTimers(listOf(timer) + timers)
+        adding = false
+        scroll.requestScrollToItem(0)
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            state = scroll,
+            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().imePadding(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (showEditor) {
+                item(key = "editor") {
+                    TimerEditor(
+                        presets, onPresets, canSchedule, onStart = ::start,
+                        onClose = if (timers.isEmpty()) null else ({ adding = false }),
+                    )
+                }
+            } else {
+                item(key = "add") {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "共 ${timers.size} 組", Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        FilledTonalButton(
+                            onClick = { adding = true }, enabled = timers.size < MAX_TIMERS,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text(if (timers.size >= MAX_TIMERS) "已達 $MAX_TIMERS 組" else "新增計時器") }
+                    }
+                }
+            }
+            if (showEditor) {
+                item(key = "presets") {
+                    TimerPresets(presets, onPresets, canStart = canSchedule && timers.size < MAX_TIMERS) { start("", it) }
+                }
+            }
+            items(timers, key = { it.id }) { timer ->
+                TimerRow(timer, canSchedule, onChange = { replacement ->
+                    if (replacement != timer) onTimers(timers.map { if (it.id == timer.id) replacement else it })
+                }, onDelete = { deleteId = timer.id })
+            }
+            if (!showEditor) {
+                item(key = "presets") {
+                    TimerPresets(presets, onPresets, canStart = canSchedule && timers.size < MAX_TIMERS) { start("", it) }
+                }
+            }
+        }
+    }
+    val target = timers.find { it.id == deleteId }
+    if (target != null) {
+        ConfirmRemoval("刪除計時器", "確定移除「${target.label}」？", "刪除",
+            onCancel = { deleteId = null },
+            onConfirm = { deleteId = null; onTimers(timers.filterNot { it.id == target.id }) },
+        )
+    }
+}
+
+@Composable
+private fun TimerEditor(
+    presets: List<Int>,
+    onPresets: (List<Int>) -> Unit,
+    canSchedule: Boolean,
+    onStart: (String, Int) -> Unit,
+    onClose: (() -> Unit)?,
+) {
+    var hour by rememberSaveable { mutableStateOf("") }
+    var minute by rememberSaveable { mutableStateOf("") }
+    var second by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    val seconds = inputSeconds(hour, minute, second)
+    val invalidPart = (minute.toIntOrNull() ?: 0) > 59 || (second.toIntOrNull() ?: 0) > 59
+    val saved = seconds != null && seconds in presets
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (onClose != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("新增計時器", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = onClose) { Text("取消") }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TimeField("小時", hour, 99, Modifier.weight(1f)) { hour = it }
+            TimeField("分鐘", minute, 59, Modifier.weight(1f)) { minute = it }
+            TimeField("秒", second, 59, Modifier.weight(1f)) { second = it }
+        }
+        if (invalidPart) {
+            Text("分鐘和秒數請輸入 0 到 59。", color = MaterialTheme.colorScheme.error)
+        }
+        OutlinedTextField(
+            value = name, onValueChange = { if (it.length <= 40) name = it },
+            label = { Text("名稱（選填）") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FilledTonalButton(
+                enabled = seconds != null && !saved && presets.size < MAX_PRESETS,
+                onClick = { if (seconds != null) onPresets((presets + seconds).sorted()) },
+                modifier = Modifier.weight(1f).heightIn(min = 54.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+            ) {
+                Text(when {
+                    saved -> "已存常用"
+                    presets.size >= MAX_PRESETS -> "常用已滿"
+                    else -> "存為常用"
+                })
+            }
+            Button(
+                enabled = canSchedule && seconds != null, onClick = { if (seconds != null) onStart(name, seconds) },
+                modifier = Modifier.weight(1.25f).heightIn(min = 54.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+            ) { Text("開始計時", fontSize = 17.sp) }
+        }
+    }
+}
+
+@Composable
+private fun TimeField(label: String, value: String, max: Int, modifier: Modifier, change: (String) -> Unit) {
+    OutlinedTextField(
+        value = value, onValueChange = { if (it.length <= 2 && it.all(Char::isDigit)) change(it) },
+        singleLine = true, label = { Text(label) }, placeholder = { Text("00") },
+        isError = (value.toIntOrNull() ?: 0) > max,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+        modifier = modifier, shape = RoundedCornerShape(16.dp),
+        textStyle = MaterialTheme.typography.headlineMedium.copy(
+            fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center,
+        ),
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimerPresets(
+    presets: List<Int>, onPresets: (List<Int>) -> Unit, canStart: Boolean, start: (Int) -> Unit,
+) {
+    if (presets.isEmpty()) return
+    var editing by rememberSaveable { mutableStateOf(false) }
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("常用計時", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { editing = !editing }) { Text(if (editing) "完成" else "編輯") }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            presets.forEach { seconds ->
+                val label = presetText(seconds)
+                FilledTonalButton(
+                    enabled = editing || canStart,
+                    onClick = { if (editing) onPresets(presets - seconds) else start(seconds) },
+                    modifier = Modifier.heightIn(min = 48.dp).semantics {
+                        contentDescription = if (editing) "移除常用計時 $label" else "開始 $label 計時"
+                    },
+                    shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(horizontal = 14.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = if (editing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    ),
+                ) { Text(if (editing) "$label  ×" else label) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimerRow(timer: TimerItem, canSchedule: Boolean, onChange: (TimerItem) -> Unit, onDelete: () -> Unit) {
+    // Reading a deadline prevents accumulated drift when the UI is suspended.
+    var left by remember(timer) { mutableLongStateOf(timer.leftAt(SystemClock.elapsedRealtime())) }
+    LaunchedEffect(timer) {
+        while (timer.end > 0 && left > 0) {
+            delay((left - 1) % 1_000 + 1)
+            left = timer.leftAt(SystemClock.elapsedRealtime())
+        }
+    }
+    val running = timer.end > 0
+    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(22.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(timer.label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(
+                    onClick = onDelete, enabled = left > 0,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("刪除") }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val digits = countdownDigits(left)
+                val size = with(LocalDensity.current) {
+                    minOf(44.sp.toDp(), maxWidth / (digits.length * .64f)).toSp()
+                }
+                Text(
+                    digits, fontFamily = FontFamily.Monospace, letterSpacing = 0.sp,
+                    fontSize = size, lineHeight = size * 1.2f, fontWeight = FontWeight.Medium,
+                    color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Text(
+                when {
+                    left == 0L -> "時間到"
+                    !running -> "已暫停"
+                    else -> "倒數中"
+                } + "  ·  " + presetText((timer.duration / 1_000).toInt()),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+            )
+            LinearProgressIndicator(
+                progress = { (left.toFloat() / timer.duration.coerceAtLeast(1L)).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                trackColor = MaterialTheme.colorScheme.outlineVariant,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val action = Modifier.weight(1f).heightIn(min = 48.dp)
+                Button(
+                    onClick = { onChange(timer.toggle(SystemClock.elapsedRealtime())) },
+                    modifier = action, enabled = left > 0 && (running || canSchedule),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                ) {
+                    Text(when {
+                        running -> "暫停"
+                        left == timer.duration -> "開始"
+                        else -> "繼續"
+                    })
+                }
+                TextButton(
+                    onClick = { onChange(timer.addMinute(SystemClock.elapsedRealtime())) },
+                    modifier = action, enabled = left in 1L..(MAX_TIMER_MS - 60_000L),
+                    contentPadding = PaddingValues(horizontal = 2.dp),
+                ) { Text("+1 分鐘") }
+                TextButton(
+                    onClick = { onChange(timer.reset(SystemClock.elapsedRealtime())) },
+                    enabled = left > 0 && (running || left != timer.duration),
+                    modifier = action, contentPadding = PaddingValues(horizontal = 4.dp),
+                ) { Text("重設") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfirmRemoval(
+    title: String, message: String, action: String, onCancel: () -> Unit, onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(action, color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("取消") } },
+    )
+}

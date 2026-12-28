@@ -52,7 +52,7 @@ internal class AlarmSession(context: Context) {
     }
 
     fun openApp(): PendingIntent = PendingIntent.getActivity(
-        app, 0, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        app, 0, Intent(app, ProbeActivity::class.java), PendingIntent.FLAG_IMMUTABLE
     )
 
     fun command(id: Long, stop: Boolean = false) = Intent(app, RingService::class.java).apply {
@@ -75,11 +75,10 @@ internal class AlarmSession(context: Context) {
         }
         try {
             if (delayed) {
-                if (!alarms.canScheduleExactAlarms()) {
+                if (!alarms.userAlarm(id, openApp(), operation(id))) {
                     finish("無法排程", "請檢查鬧鐘和提醒權限。")
                     return
                 }
-                alarms.setAlarmClock(AlarmManager.AlarmClockInfo(id, openApp()), operation(id))
             } else {
                 app.startForegroundService(command(id))
             }
@@ -96,13 +95,19 @@ internal class AlarmSession(context: Context) {
             alarms.cancel(pending)
             pending.cancel()
         }
-        app.stopService(Intent(app, RingService::class.java))
+        // An unclaimed start might still be in transit. Invalidate its ID and
+        // let the service acknowledge the foreground start before stopping.
+        if (Live.id != 0L) app.stopService(Intent(app, RingService::class.java))
     }
 
     fun claim(id: Long): Boolean {
         if (id == 0L || due != id || Live.id != 0L) return false
         if (!valid(id)) {
             finish("未啟動", "排程已逾時，請重新測試。")
+            return false
+        }
+        if (app.clock.state.queue.isNotEmpty()) {
+            finish("已略過測試", "鬧鐘或計時器正在響鈴。")
             return false
         }
         Live.id = id

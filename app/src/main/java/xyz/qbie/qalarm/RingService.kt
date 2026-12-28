@@ -38,17 +38,17 @@ class RingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val id = intent?.getLongExtra(RUN_ID, 0L) ?: 0L
         if (intent?.action == STOP) {
-            if (current == id || current == 0L) stopSelf()
+            if (current == id || current == 0L) stopSelf(startId)
             return START_NOT_STICKY
         }
+        session.createChannel()
         if (!session.claim(id)) {
-            if (current == 0L) stopSelf(startId)
+            if (current == 0L) discardForegroundRequest(CHANNEL, PROBE_ID, startId)
             return START_NOT_STICKY
         }
         current = id
         try {
-            session.createChannel()
-            startForeground(1, notification(id), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            startForeground(PROBE_ID, notification(id), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             wake = getSystemService(PowerManager::class.java)!!
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "QAlarm:probe")
                 .also { it.acquire(PLAY_MS + 3_000L) }
