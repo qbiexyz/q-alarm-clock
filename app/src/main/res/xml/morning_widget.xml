@@ -1,9 +1,8 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="160dp" android:minHeight="110dp"
-    android:targetCellWidth="3" android:targetCellHeight="2"
-    android:minResizeWidth="146dp" android:minResizeHeight="102dp"
+    android:minWidth="250dp" android:minHeight="110dp"
+    android:targetCellWidth="4" android:targetCellHeight="2"
     android:initialLayout="@layout/morning_widget"
     android:previewLayout="@layout/morning_widget"
     android:description="@string/widget_description"
-    android:updatePeriodMillis="0" android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="1800000" android:resizeMode="none"
     android:widgetCategory="home_screen" />

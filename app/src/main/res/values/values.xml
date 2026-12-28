@@ -1,10 +1,21 @@
 <resources>
     <string name="app_name">Q晨響</string>
-    <string name="widget_description">時間、日期與下一個鬧鐘</string>
-    <string name="widget_date">M 月 d 日 EEE</string>
+    <string name="widget_description">透明時鐘、日期與今日天氣</string>
+    <string name="widget_date">%1$d月%2$d日　星期%3$s</string>
     <string name="widget_time">HH:mm</string>
-    <string name="widget_next">尚未設定鬧鐘</string>
+    <string name="widget_weather">設定今日天氣</string>
     <color name="night">#0C1220</color>
+    <style name="WidgetType">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:shadowColor">#D0151B26</item>
+        <item name="android:shadowRadius">4</item>
+        <item name="android:shadowDy">1</item>
+    </style>
     <style name="Theme.Morning" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#0C1220</item>
         <item name="android:windowSplashScreenBackground">#0C1220</item>

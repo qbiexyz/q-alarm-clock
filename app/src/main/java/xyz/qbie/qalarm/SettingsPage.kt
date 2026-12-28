@@ -92,7 +92,10 @@ internal fun SettingsPage(store: ClockStore, issues: List<SystemIssue>, resolve:
                 OptionRow("外放測試", icon = Icons.AutoMirrored.Rounded.VolumeUp) {
                     context.startActivity(Intent(context, ProbeActivity::class.java))
                 }
-                OptionRow("加入時鐘桌面小工具", icon = Icons.Rounded.Widgets) {
+                OptionRow("桌面天氣", icon = Icons.Rounded.WbSunny) {
+                    context.startActivity(Intent(context, WeatherActivity::class.java))
+                }
+                OptionRow("加入時鐘桌面小工具", "4 × 2", Icons.Rounded.Widgets) {
                     val widgets = AppWidgetManager.getInstance(context)
                     val sent = runCatching {
                         widgets.isRequestPinAppWidgetSupported && widgets.requestPinAppWidget(
@@ -108,7 +111,7 @@ internal fun SettingsPage(store: ClockStore, issues: List<SystemIssue>, resolve:
                 }
                 OptionRow("上班日日曆", "2025–2027", Icons.Rounded.Event) { dialog = "calendar" }
             }
-            Text("Q晨響  1.0.0", Modifier.align(Alignment.CenterHorizontally),
+            Text("Q晨響  1.1.0", Modifier.align(Alignment.CenterHorizontally),
                 color = dawn.onSurfaceVariant, fontSize = 13.sp)
         }
     }

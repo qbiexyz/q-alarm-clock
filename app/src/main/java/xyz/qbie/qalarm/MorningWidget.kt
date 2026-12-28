@@ -1,6 +1,11 @@
 package xyz.qbie.qalarm
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.graphics.Color
+import android.view.View
+import java.time.Instant
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
@@ -18,9 +23,25 @@ internal fun whenText(time: Long, today: LocalDate = LocalDate.now()): String {
     return "$prefix ${value.format(hm)}"
 }
 
+internal val Sky.icon: Int get() = when (this) {
+    Sky.SUN -> R.drawable.w_sun
+    Sky.MOON -> R.drawable.w_moon
+    Sky.PARTLY -> R.drawable.w_partly
+    Sky.CLOUD, Sky.UNKNOWN -> R.drawable.w_cloud
+    Sky.FOG -> R.drawable.w_fog
+    Sky.RAIN -> R.drawable.w_rain
+    Sky.SNOW -> R.drawable.w_snow
+    Sky.STORM -> R.drawable.w_storm
+}
+
 class MorningWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         render(context, context.clock.state, ids)
+        if (context.unlocked()) context.weather.schedule()
+    }
+
+    override fun onDisabled(context: Context) {
+        if (context.unlocked()) context.weather.cancelJob()
     }
 
     companion object {
@@ -28,16 +49,57 @@ class MorningWidget : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(context) ?: return
             val targets = ids ?: manager.getAppWidgetIds(ComponentName(context, MorningWidget::class.java))
             if (targets.isEmpty()) return
-            val views = RemoteViews(context.packageName, R.layout.morning_widget)
-            views.setOnClickPendingIntent(R.id.widget, context.openClock(0))
-            // Launcher may reapply RemoteViews to a recycled layout. Always
-            // overwrite the previous value, even when the last alarm was disabled.
-            val next = data.nextWall()?.let {
-                val time = it.atZoneOf()
-                "鬧鐘  ${time.monthValue}/${time.dayOfMonth}  ${time.format(hm)}"
+            val weather = if (context.unlocked()) context.weather else null
+            val now = Instant.now().epochSecond
+            val forecast = weather?.forecast?.takeIf { it.today(now) != null }
+            val rain = forecast?.today(now)?.rain
+            val sky = forecast?.let { sky(it.code, it.daylight) }
+            val next = data.nextWall()?.takeIf { weather?.showAlarm == true }?.let { "鬧鐘  ${whenText(it)}" }
+            val label = when {
+                forecast != null && forecast.stale(now) -> "${forecast.local(forecast.updated).format(hm)} 更新"
+                forecast != null -> forecast.place
+                weather == null -> "解鎖後查看天氣"
+                weather.selected.isBlank() -> context.getString(R.string.widget_weather)
+                weather.loading -> "正在更新"
+                else -> "點一下更新天氣"
             }
-                ?: context.getString(R.string.widget_next)
-            views.setTextViewText(R.id.next, next)
+            val views = RemoteViews(context.packageName, R.layout.morning_widget)
+            val clock = context.openClock(0)
+            val details = PendingIntent.getActivity(context, 100, Intent(context, WeatherActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE)
+            views.setOnClickPendingIntent(R.id.widget, clock)
+            views.setOnClickPendingIntent(R.id.next, clock)
+            views.setOnClickPendingIntent(R.id.weather_area, details)
+
+            // Reset all optional fields when the launcher reuses an existing view.
+            fun visible(id: Int, show: Boolean) = views.setViewVisibility(id, if (show) View.VISIBLE else View.GONE)
+            views.setImageViewResource(R.id.weather_icon, sky?.icon ?: R.drawable.w_partly)
+            views.setContentDescription(R.id.weather_icon, sky?.title)
+            views.setTextViewText(R.id.weather_temp, forecast?.let { "${it.temp}°" }.orEmpty())
+            visible(R.id.weather_temp, forecast != null)
+            views.setTextViewText(R.id.weather_label, label)
+            visible(R.id.weather_drop, rain != null)
+            visible(R.id.weather_rain, rain != null)
+            views.setTextViewText(R.id.weather_rain, rain?.let { "$it%" }.orEmpty())
+            views.setContentDescription(R.id.weather_rain, rain?.let { "今日最高降雨機率 $it%" })
+            views.setTextViewText(R.id.next, next.orEmpty())
+            visible(R.id.next, next != null)
+            val today = LocalDate.now()
+            views.setTextViewText(R.id.widget_day, context.getString(R.string.widget_date,
+                today.monthValue, today.dayOfMonth, "一二三四五六日"[today.dayOfWeek.value - 1].toString()))
+            // A launcher cell stays the same size even with enlarged system fonts.
+            // Limit single-line labels while allowing the main clock to auto-size.
+            val scale = context.resources.configuration.fontScale.coerceIn(1f, 1.18f)
+            fun size(id: Int, dp: Int) =
+                views.setTextViewTextSize(id, android.util.TypedValue.COMPLEX_UNIT_DIP, dp * scale)
+            size(R.id.widget_day, 16)
+            size(R.id.weather_temp, 18)
+            size(R.id.weather_label, 16)
+            size(R.id.weather_rain, 16)
+            size(R.id.next, 12)
+            val ink = if (weather?.dark == true) Color.rgb(17, 29, 49) else Color.WHITE
+            for (id in intArrayOf(R.id.widget_day, R.id.widget_clock, R.id.weather_temp, R.id.weather_label,
+                R.id.weather_rain, R.id.next)) views.setTextColor(id, ink)
             manager.updateAppWidget(targets, views)
         }
     }

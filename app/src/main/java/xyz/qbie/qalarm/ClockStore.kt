@@ -17,6 +17,7 @@ import androidx.core.net.toUri
 
 class ClockApp : Application() {
     internal val store by lazy { ClockStore(this) }
+    internal val weather by lazy { Weather(this) }
 }
 
 internal val Context.clock: ClockStore get() = (applicationContext as ClockApp).store

@@ -1,25 +1,38 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:gravity="center" android:orientation="vertical"
-    android:paddingHorizontal="8dp" android:paddingVertical="6dp"
-    android:background="@drawable/widget_face">
-    <TextClock
+    android:gravity="center" android:orientation="vertical" android:weightSum="1.12"
+    android:paddingHorizontal="4dp">
+    <TextView android:id="@+id/widget_day" style="@style/WidgetType"
+        android:drawableStart="@drawable/w_sunrise" android:drawablePadding="6dp"
+        android:gravity="center_vertical" android:textSize="15sp" android:text="@string/app_name" />
+    <TextClock android:id="@+id/widget_clock"
         android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-        android:gravity="center" android:format12Hour="@string/widget_date"
-        android:format24Hour="@string/widget_date" android:textColor="#C4D0E5"
-        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp"
-        android:autoSizeMaxTextSize="16sp" android:maxLines="1" android:includeFontPadding="false" />
-    <TextClock
-        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="2.7"
         android:gravity="center" android:format12Hour="@string/widget_time"
-        android:format24Hour="@string/widget_time" android:textColor="#FFF9F1"
-        android:fontFeatureSettings="tnum" android:fontFamily="sans-serif-medium"
+        android:format24Hour="@string/widget_time" android:textColor="#FFFFFF"
+        android:shadowColor="#9908172A" android:shadowRadius="6" android:shadowDy="2"
+        android:fontFeatureSettings="tnum" android:fontFamily="sans-serif-light"
         android:autoSizeTextType="uniform" android:autoSizeMinTextSize="22sp"
-        android:autoSizeMaxTextSize="72sp" android:maxLines="1" android:includeFontPadding="false" />
-    <TextView
-        android:id="@+id/next" android:layout_width="match_parent" android:layout_height="0dp"
-        android:layout_weight="1" android:gravity="center"
-        android:text="@string/widget_next" android:textColor="#FFBC78"
-        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp"
-        android:autoSizeMaxTextSize="16sp" android:maxLines="1" android:includeFontPadding="false" />
+        android:autoSizeMaxTextSize="80sp" android:autoSizeStepGranularity="1dp"
+        android:maxLines="1" android:includeFontPadding="false" />
+    <LinearLayout android:id="@+id/weather_area"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_horizontal|top" android:minHeight="36dp" android:orientation="vertical">
+        <LinearLayout
+            android:layout_width="match_parent" android:layout_height="26dp"
+            android:orientation="horizontal" android:gravity="center">
+            <ImageView android:id="@+id/weather_icon" android:layout_width="25dp" android:layout_height="25dp"
+                android:src="@drawable/w_partly" android:contentDescription="@null" />
+            <TextView android:id="@+id/weather_temp" style="@style/WidgetType"
+                android:layout_marginStart="6dp" android:textSize="19sp" android:fontFamily="sans-serif-medium" />
+            <TextView android:id="@+id/weather_label" style="@style/WidgetType"
+                android:text="@string/widget_weather" android:layout_marginStart="8dp" />
+            <ImageView android:id="@+id/weather_drop" android:layout_width="13dp" android:layout_height="15dp"
+                android:layout_marginStart="12dp" android:src="@drawable/w_drop" android:visibility="gone"
+                android:contentDescription="@null" />
+            <TextView android:id="@+id/weather_rain" style="@style/WidgetType"
+                android:layout_marginStart="3dp" android:visibility="gone" />
+        </LinearLayout>
+        <TextView android:id="@+id/next" style="@style/WidgetType" android:textSize="12sp"
+            android:visibility="gone" />
+    </LinearLayout>
 </LinearLayout>
