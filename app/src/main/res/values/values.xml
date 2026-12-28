@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Q晨響</string>
-    <string name="widget_description">透明時鐘、日期與今日天氣</string>
+    <string name="widget_description">透明時鐘與今日天氣，可調整大小</string>
     <string name="widget_date">%1$d月%2$d日　星期%3$s</string>
     <string name="widget_time">HH:mm</string>
     <string name="widget_weather">設定今日天氣</string>

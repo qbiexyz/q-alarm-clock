@@ -71,12 +71,48 @@ class ForecastTest {
         assertEquals(Sky.UNKNOWN, sky(null))
     }
 
-    @Test fun widgetOnlyOffersOneTransparentFourByTwoLayout() {
+    @Test fun transparentWidgetStartsAtFourByTwoAndResizesOnBothAxes() {
         val info = File("src/main/res/xml/morning_widget.xml").readText()
         assertTrue(info.contains("targetCellWidth=\"4\"") && info.contains("targetCellHeight=\"2\""))
-        assertTrue(info.contains("resizeMode=\"none\""))
+        assertTrue(info.contains("resizeMode=\"horizontal|vertical\""))
+        assertTrue(info.contains("minWidth=\"300dp\"") && info.contains("minResizeWidth=\"105dp\""))
+        assertTrue(info.contains("minResizeHeight=\"48dp\""))
         val layout = File("src/main/res/layout/morning_widget.xml").readText()
         assertTrue(layout.contains("<TextClock") && layout.contains("weather_area"))
         assertFalse(layout.contains("android:background") || layout.contains("widget_credit"))
+    }
+
+    @Test fun weatherIsTheFifthTabAndExistingNotificationTargetsAreStable() {
+        assertEquals(listOf("鬧鐘", "碼錶", "計時器", "世界時鐘", "天氣"), clockTabs)
+        assertEquals(4, WEATHER_PAGE)
+        for (index in clockTabs.indices) assertEquals(index, pageIndex(index))
+        assertEquals(0, pageIndex(-1))
+        assertEquals(0, pageIndex(5))
+    }
+
+    @Test fun shortAndNarrowWidgetsPrioritizeTheClock() {
+        val tiny = WidgetSize(105, 48)
+        assertFalse(tiny.weather || tiny.date || tiny.alarm)
+        val short = WidgetSize(130, 79)
+        assertTrue(short.weather)
+        assertFalse(short.date || short.place || short.rain || short.alarm)
+        val narrow = WidgetSize(140, 165)
+        assertTrue(narrow.weather && narrow.date)
+        assertFalse(narrow.fullDate || narrow.rain || narrow.alarm)
+        val middle = WidgetSize(220, 160)
+        assertTrue(middle.fullDate && middle.place && middle.alarm)
+        assertFalse(middle.rain)
+    }
+
+    @Test fun fullWidgetHasAllFieldsAndTallLayoutsStayTogether() {
+        val typical = WidgetSize(320, 160)
+        assertTrue(typical.fullDate && typical.place && typical.rain && typical.alarm)
+        assertEquals(160, typical.bodyHeight)
+        for (width in 90..500 step 5) for (height in 38..600 step 5) {
+            val spec = WidgetSize(width, height)
+            assertTrue(spec.bodyHeight in 1..minOf(height, 240))
+            if (spec.alarm) assertTrue(spec.date && spec.weather)
+            if (spec.rain) assertTrue(spec.place)
+        }
     }
 }

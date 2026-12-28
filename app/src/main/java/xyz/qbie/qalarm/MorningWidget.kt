@@ -1,15 +1,16 @@
 package xyz.qbie.qalarm
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
-import android.content.Intent
-import android.graphics.Color
-import android.view.View
-import java.time.Instant
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Color
+import android.os.Bundle
+import android.util.SizeF
+import android.util.TypedValue
+import android.view.View
 import android.widget.RemoteViews
+import java.time.Instant
 import java.time.LocalDate
 
 internal fun whenText(time: Long, today: LocalDate = LocalDate.now()): String {
@@ -34,7 +35,24 @@ internal val Sky.icon: Int get() = when (this) {
     Sky.STORM -> R.drawable.w_storm
 }
 
+// Hosts report usable dp, not cell counts. Give the clock priority on short
+// rows, then add the date, location, rain chance and optional alarm as space permits.
+internal class WidgetSize(val width: Int, val height: Int) {
+    val weather = width >= 90 && height >= 56
+    val date = height >= 105 && width >= 110
+    val fullDate = width >= 205
+    val place = width >= 195
+    val rain = width >= 245
+    val alarm = width >= 150 && height >= 126
+    val small = width < 245 || height < 115
+    val bodyHeight = minOf(height, (width * 0.74f).toInt().coerceIn(140, 240))
+}
+
 class MorningWidget : AppWidgetProvider() {
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
+        render(context, context.clock.state, intArrayOf(id), options)
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         render(context, context.clock.state, ids)
         if (context.unlocked()) context.weather.schedule()
@@ -45,19 +63,44 @@ class MorningWidget : AppWidgetProvider() {
     }
 
     companion object {
-        internal fun render(context: Context, data: ClockData, ids: IntArray? = null) {
+        internal fun render(context: Context, data: ClockData, ids: IntArray? = null, options: Bundle? = null) {
             val manager = AppWidgetManager.getInstance(context) ?: return
             val targets = ids ?: manager.getAppWidgetIds(ComponentName(context, MorningWidget::class.java))
             if (targets.isEmpty()) return
+            for (id in targets) {
+                val bounds = options ?: manager.getAppWidgetOptions(id)
+                fun view(width: Int, height: Int) = layout(context, data,
+                    WidgetSize(width.takeIf { it > 0 } ?: 300, height.takeIf { it > 0 } ?: 150))
+                val sizes = bounds.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
+                    .orEmpty().filter { it.width > 0 && it.height > 0 }.distinct()
+                val views = when (sizes.size) {
+                    1 -> view(sizes.first().width.toInt(), sizes.first().height.toInt())
+                    in 2..16 -> RemoteViews(sizes.associateWith { view(it.width.toInt(), it.height.toInt()) })
+                    else -> {
+                        // Some launchers only supply the older portrait/landscape bounds.
+                        val portrait = view(bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),
+                            bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT))
+                        val landscape = view(bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH),
+                            bounds.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT))
+                        RemoteViews(landscape, portrait)
+                    }
+                }
+                manager.updateAppWidget(id, views)
+            }
+        }
+
+        private fun layout(context: Context, data: ClockData, size: WidgetSize): RemoteViews {
             val weather = if (context.unlocked()) context.weather else null
             val now = Instant.now().epochSecond
             val forecast = weather?.forecast?.takeIf { it.today(now) != null }
-            val rain = forecast?.today(now)?.rain
+            val rain = forecast?.today(now)?.rain?.takeIf { size.rain }
             val sky = forecast?.let { sky(it.code, it.daylight) }
-            val next = data.nextWall()?.takeIf { weather?.showAlarm == true }?.let { "鬧鐘  ${whenText(it)}" }
+            val next = data.nextWall()?.takeIf { weather?.showAlarm == true && size.alarm }?.let { "鬧鐘  ${whenText(it)}" }
             val label = when {
+                forecast != null && forecast.stale(now) && !size.place -> "舊資料"
                 forecast != null && forecast.stale(now) -> "${forecast.local(forecast.updated).format(hm)} 更新"
                 forecast != null -> forecast.place
+                !size.place -> if (weather?.selected.isNullOrEmpty()) "設定" else "更新"
                 weather == null -> "解鎖後查看天氣"
                 weather.selected.isBlank() -> context.getString(R.string.widget_weather)
                 weather.loading -> "正在更新"
@@ -65,14 +108,21 @@ class MorningWidget : AppWidgetProvider() {
             }
             val views = RemoteViews(context.packageName, R.layout.morning_widget)
             val clock = context.openClock(0)
-            val details = PendingIntent.getActivity(context, 100, Intent(context, WeatherActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE)
+            val details = context.openClock(WEATHER_PAGE)
             views.setOnClickPendingIntent(R.id.widget, clock)
             views.setOnClickPendingIntent(R.id.next, clock)
             views.setOnClickPendingIntent(R.id.weather_area, details)
 
             // Reset all optional fields when the launcher reuses an existing view.
             fun visible(id: Int, show: Boolean) = views.setViewVisibility(id, if (show) View.VISIBLE else View.GONE)
+            // Keep rows together on tall grids without adding another layout.
+            val density = context.resources.displayMetrics.density
+            val horizontal = ((if (size.width < 195) 9 else 4) * density).toInt()
+            val vertical = ((size.height - size.bodyHeight) * density / 2).toInt()
+            views.setViewPadding(R.id.widget, horizontal, vertical, horizontal, vertical)
+            visible(R.id.widget_day, size.date)
+            visible(R.id.weather_area, size.weather)
+            visible(R.id.weather_label, forecast == null || size.place || (size.width >= 130 && forecast.stale(now)))
             views.setImageViewResource(R.id.weather_icon, sky?.icon ?: R.drawable.w_partly)
             views.setContentDescription(R.id.weather_icon, sky?.title)
             views.setTextViewText(R.id.weather_temp, forecast?.let { "${it.temp}°" }.orEmpty())
@@ -85,22 +135,23 @@ class MorningWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.next, next.orEmpty())
             visible(R.id.next, next != null)
             val today = LocalDate.now()
-            views.setTextViewText(R.id.widget_day, context.getString(R.string.widget_date,
+            views.setTextViewText(R.id.widget_day, if (!size.fullDate) "${today.monthValue}/${today.dayOfMonth}"
+                else context.getString(R.string.widget_date,
                 today.monthValue, today.dayOfMonth, "一二三四五六日"[today.dayOfWeek.value - 1].toString()))
             // A launcher cell stays the same size even with enlarged system fonts.
             // Limit single-line labels while allowing the main clock to auto-size.
             val scale = context.resources.configuration.fontScale.coerceIn(1f, 1.18f)
-            fun size(id: Int, dp: Int) =
-                views.setTextViewTextSize(id, android.util.TypedValue.COMPLEX_UNIT_DIP, dp * scale)
-            size(R.id.widget_day, 16)
-            size(R.id.weather_temp, 18)
-            size(R.id.weather_label, 16)
-            size(R.id.weather_rain, 16)
-            size(R.id.next, 12)
+            fun textSize(id: Int, dp: Int) =
+                views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_DIP, dp * scale)
+            textSize(R.id.widget_day, if (size.small) 14 else 16)
+            textSize(R.id.weather_temp, if (size.small) 15 else 18)
+            textSize(R.id.weather_label, if (size.small) 13 else 16)
+            textSize(R.id.weather_rain, 16)
+            textSize(R.id.next, if (size.small) 10 else 12)
             val ink = if (weather?.dark == true) Color.rgb(17, 29, 49) else Color.WHITE
             for (id in intArrayOf(R.id.widget_day, R.id.widget_clock, R.id.weather_temp, R.id.weather_label,
                 R.id.weather_rain, R.id.next)) views.setTextColor(id, ink)
-            manager.updateAppWidget(targets, views)
+            return views
         }
     }
 }

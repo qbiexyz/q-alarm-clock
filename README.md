@@ -2,9 +2,11 @@
 
 Q晨響是繁體中文的 Android 鬧鐘。連著耳機時，鬧鐘會優先使用手機內建喇叭。音量跟隨系統「聲音與震動 → 鬧鐘」，計時器則跟隨系統的音訊輸出。
 
-[下載 v1.1.0 簽章 APK](https://github.com/qbiexyz/q-alarm-clock/releases/download/v1.1.0/q-alarm-clock-1.1.0.apk) · [版本與 SHA-256](https://github.com/qbiexyz/q-alarm-clock/releases/tag/v1.1.0) · [驗證紀錄](docs/verification.md)
+[下載 v1.2.0 簽章 APK](https://github.com/qbiexyz/q-alarm-clock/releases/download/v1.2.0/q-alarm-clock-1.2.0.apk) · [版本與 SHA-256](https://github.com/qbiexyz/q-alarm-clock/releases/tag/v1.2.0) · [驗證紀錄](docs/verification.md)
 
-支援 Android 13 以上。已安裝 v1.0.0 或 v0.1.0-alpha.1 的使用者可直接覆蓋安裝。
+支援 Android 13 以上。已安裝 v1.1.0、v1.0.0 或 v0.1.0-alpha.1 的使用者可直接覆蓋安裝。
+
+以下是原有四項時鐘工具的 1.0 畫面。新版另有[天氣分頁與透明時鐘](#天氣分頁與透明時鐘)。
 
 <p>
   <img src="docs/alarms.png" width="23%" alt="分組鬧鐘與下一次提醒">
@@ -34,19 +36,19 @@ Q晨響是繁體中文的 Android 鬧鐘。連著耳機時，鬧鐘會優先使�
 - **世界時鐘**　搜尋中文、英文或時區名稱，支援排序、跨日、夏令時間及指定日期換算。
 - **匯出與匯入**　JSON 備份保留鬧鐘、群組、城市、常用時間及偏好。檔案內包含標籤、鈴聲名稱及位置，請妥善保管。音訊檔案、讀取授權、貪睡、進行中的碼錶和計時器都不會匯出。換機後請重新選取鈴聲。
 
-## 4 × 2 透明時鐘
+## 天氣分頁與透明時鐘
 
 <p>
-  <img src="docs/widget-concept.png" width="30%" alt="Q晨響桌面效果圖，使用示意桌布及範例天氣">
+  <img src="docs/weather.png" width="30%" alt="第五個天氣分頁，顯示今日逐時與未來三天">
   <img src="docs/widget.png" width="30%" alt="Android 17 模擬器桌面上的透明時鐘">
-  <img src="docs/weather.png" width="30%" alt="點開後的逐時天氣與未來三天預報">
+  <img src="docs/widget-resize.png" width="30%" alt="長按時鐘後可拖曳的調整框">
 </p>
 
-由左至右為設計示意、Android 17 模擬器桌面和預報頁。桌布由手機決定，實際尺寸和字型依桌面而異。[預報來源 Open-Meteo](https://open-meteo.com/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，溫度取整，天氣代碼轉為圖示。
+由左至右為 Android 17 模擬器的天氣分頁、桌面和調整框。另有[桌布搭配示意圖](docs/widget-concept.png)。[預報來源 Open-Meteo](https://open-meteo.com/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，溫度取整，天氣代碼轉為圖示。
 
-1. 從「設定 → 加入時鐘桌面小工具」或長按桌面新增。升級後若舊小工具仍為 3 × 2，移除再加入即可。
-2. 點時間開啟鬧鐘。點天氣列或從「設定 → 桌面天氣」選擇自動定位或台灣縣市。白色和深色字可切換，另可選擇顯示下一個鬧鐘。
-3. 桌面只顯示今天的天氣、攝氏溫度、地點與今日最高降雨機率。點開可看今天剩餘時段和未來三天。資料較舊時以更新時間取代地點，跨日後會在重新整理時隱藏昨日資料。
+1. 點主畫面的第五個分頁「天氣」，選擇自動定位或台灣縣市。點右上角齒輪可換地點、切換小工具字色或顯示下一個鬧鐘。其他分頁可從「設定 → 天氣與小工具」進入同一處。
+2. 從「設定 → 加入時鐘桌面小工具」或長按桌面新增。預設 4 × 2，可向左右、上下調整。若 HyperOS 分配 3 × 2，可長按小工具，將右邊界拖到第四欄。若舊小工具沒有調整框，請移除後重新加入。格數和拖曳方式取決於桌面。
+3. 桌面只顯示今天的天氣、攝氏溫度、地點與今日最高降雨機率。縮小後依可用空間精簡資訊，極小時只保留時鐘。點時間進入鬧鐘，點天氣列進入天氣分頁，查看今天剩餘時段和未來三天。資料較舊時以更新時間取代地點，跨日後會在重新整理時隱藏昨日資料。
 4. 自動定位若要在背景隨移動更新，請在系統的「應用程式 → Q晨響 → 權限 → 位置」選「一律允許」。背景更新約每小時一次，實際時間取決於桌面、網路與省電設定。可在天氣頁手動更新。
 
 ## 排程、音訊與隱私

@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun SettingsPage(store: ClockStore, issues: List<SystemIssue>, resolve: (SystemIssue) -> Unit,
-    requireNotices: () -> Unit) {
+    requireNotices: () -> Unit, weatherSettings: () -> Unit) {
     val book = store.state.book
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -92,9 +92,7 @@ internal fun SettingsPage(store: ClockStore, issues: List<SystemIssue>, resolve:
                 OptionRow("外放測試", icon = Icons.AutoMirrored.Rounded.VolumeUp) {
                     context.startActivity(Intent(context, ProbeActivity::class.java))
                 }
-                OptionRow("桌面天氣", icon = Icons.Rounded.WbSunny) {
-                    context.startActivity(Intent(context, WeatherActivity::class.java))
-                }
+                OptionRow("天氣與小工具", icon = Icons.Rounded.WbSunny, onClick = weatherSettings)
                 OptionRow("加入時鐘桌面小工具", "4 × 2", Icons.Rounded.Widgets) {
                     val widgets = AppWidgetManager.getInstance(context)
                     val sent = runCatching {
@@ -111,7 +109,7 @@ internal fun SettingsPage(store: ClockStore, issues: List<SystemIssue>, resolve:
                 }
                 OptionRow("上班日日曆", "2025–2027", Icons.Rounded.Event) { dialog = "calendar" }
             }
-            Text("Q晨響  1.1.0", Modifier.align(Alignment.CenterHorizontally),
+            Text("Q晨響  1.2.0", Modifier.align(Alignment.CenterHorizontally),
                 color = dawn.onSurfaceVariant, fontSize = 13.sp)
         }
     }

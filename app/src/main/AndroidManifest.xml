@@ -28,7 +28,6 @@
             </intent-filter>
         </activity>
         <activity android:name=".ProbeActivity" android:exported="false" />
-        <activity android:name=".WeatherActivity" android:exported="false" android:launchMode="singleTop" />
         <service android:name=".WeatherJob" android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
         <service

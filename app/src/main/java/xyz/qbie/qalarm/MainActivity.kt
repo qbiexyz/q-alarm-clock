@@ -39,6 +39,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+internal const val WEATHER_PAGE = 4
+internal val clockTabs = listOf("鬧鐘", "碼錶", "計時器", "世界時鐘", "天氣")
+internal fun pageIndex(value: Int) = value.takeIf { it in clockTabs.indices } ?: 0
+
 internal enum class SystemIssue(val message: String) {
     VOLUME("系統鬧鐘已靜音"),
     EXACT("請允許鬧鐘和提醒"),
@@ -54,6 +58,7 @@ internal fun alarmSilent(index: Int, muted: Boolean): Boolean = index == 0 || mu
 class MainActivity : ComponentActivity() {
     private val audio by lazy { requireNotNull(getSystemService(AudioManager::class.java)) }
     private var page by mutableIntStateOf(0)
+    private var weatherSettings by mutableStateOf(false)
     private var settings by mutableStateOf(false)
     private var issues by mutableStateOf(emptyList<SystemIssue>())
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -65,7 +70,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         clock.notices.track(this)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
-        page = (savedInstanceState?.getInt(PAGE) ?: intent.getIntExtra(PAGE, 0)).coerceIn(0, 3)
+        page = pageIndex(savedInstanceState?.getInt(PAGE) ?: intent.getIntExtra(PAGE, 0))
+        weatherSettings = savedInstanceState?.getBoolean("weatherSettings") == true
         settings = savedInstanceState?.getBoolean("settings") == true
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -82,15 +88,19 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             MaterialTheme(colorScheme = dawn) {
-                BackHandler(settings) { settings = false }
+                val inSettings = settings || weatherSettings
+                val forecastPage = page == WEATHER_PAGE && !inSettings
+                val goToSettings = { if (forecastPage) weatherSettings = true else settings = true }
+                val back = { if (weatherSettings) weatherSettings = false else settings = false }
+                BackHandler(inSettings, onBack = back)
                 BoxWithConstraints(Modifier.fillMaxSize().background(dawn.background).safeDrawingPadding()) {
                     val compact = maxHeight < 480.dp && maxWidth >= 540.dp
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        val tabs = listOf("鬧鐘", "碼錶", "計時器", "世界時鐘")
+                        val tabs = clockTabs
                         val icons = listOf(Icons.Rounded.Alarm, Icons.Rounded.Timer, Icons.Rounded.HourglassEmpty,
-                            Icons.Rounded.Public)
+                            Icons.Rounded.Public, Icons.Rounded.WbSunny)
                         CompositionLocalProvider(LocalContentColor provides dawn.onBackground) {
-                            if (compact && !settings) {
+                            if (compact && !inSettings) {
                                 Row(Modifier.widthIn(max = 840.dp).fillMaxWidth().padding(horizontal = 12.dp)
                                     .height(58.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -108,19 +118,28 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     }
-                                    IconButton({ settings = true }) { Icon(Icons.Rounded.Settings, "設定") }
+                                    if (forecastPage) WeatherRefresh()
+                                    IconButton(goToSettings) {
+                                        Icon(Icons.Rounded.Settings, if (forecastPage) "天氣設定" else "設定")
+                                    }
                                 }
                             } else Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().height(68.dp)
-                                .padding(start = if (settings) 8.dp else 22.dp, end = 12.dp),
+                                .padding(start = if (inSettings) 8.dp else 22.dp, end = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                if (settings) IconButton({ settings = false }) {
+                                if (inSettings) IconButton(back) {
                                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回")
                                 }
-                                Text(if (settings) "設定" else tabs[page],
+                                Text(when {
+                                    weatherSettings -> "天氣與小工具"
+                                    settings -> "設定"
+                                    else -> tabs[page]
+                                },
                                     Modifier.weight(1f).semantics { heading() },
                                     fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                                if (!settings) IconButton({ settings = true }) {
-                                    Icon(Icons.Rounded.Settings, "設定", tint = dawn.onSurfaceVariant)
+                                if (forecastPage) WeatherRefresh()
+                                if (!inSettings) IconButton(goToSettings) {
+                                    Icon(Icons.Rounded.Settings, if (forecastPage) "天氣設定" else "設定",
+                                        tint = dawn.onSurfaceVariant)
                                 }
                             }
                             val data = clock.state
@@ -129,11 +148,14 @@ class MainActivity : ComponentActivity() {
                                 2 -> issues.firstOrNull()
                                 else -> null
                             }
-                            if (!settings && warning != null) Box(Modifier.widthIn(max = 560.dp).padding(horizontal = 16.dp)) {
+                            if (!inSettings && warning != null) Box(Modifier.widthIn(max = 560.dp).padding(horizontal = 16.dp)) {
                                 AlertRow(warning.message) { resolve(warning) }
                             }
                             Box(Modifier.weight(1f).fillMaxWidth()) {
-                                if (settings) SettingsPage(clock, issues, ::resolve, ::requireNotices)
+                                if (weatherSettings || forecastPage) WeatherPage(weatherSettings, goToSettings)
+                                else if (settings) SettingsPage(clock, issues, ::resolve, ::requireNotices) {
+                                    weatherSettings = true
+                                }
                                 else when (page) {
                                     0 -> AlarmPage(clock, issues, ::resolve, ::requireNotices)
                                     1 -> StopwatchPage(data.watch) {
@@ -150,7 +172,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            if (!settings && !compact) NavigationBar(containerColor = dawn.surfaceContainerLow,
+                            if (!inSettings && !compact) NavigationBar(containerColor = dawn.surfaceContainerLow,
                                 windowInsets = WindowInsets(0, 0, 0, 0)) {
                                 tabs.forEachIndexed { i, name ->
                                     NavigationBarItem(
@@ -158,7 +180,7 @@ class MainActivity : ComponentActivity() {
                                         onClick = { page = i },
                                         icon = { Icon(icons[i], null) },
                                         label = {
-                                            Text(name, Modifier.padding(horizontal = 5.dp), maxLines = 1, letterSpacing = 0.sp,
+                                            Text(name, Modifier.padding(horizontal = 2.dp), maxLines = 1, letterSpacing = 0.sp,
                                                 autoSize = TextAutoSize.StepBased(7.sp, 12.sp, .5.sp))
                                         },
                                         colors = NavigationBarItemDefaults.colors(
@@ -180,12 +202,14 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (intent.hasExtra(PAGE)) {
             settings = false
-            page = intent.getIntExtra(PAGE, 0).coerceIn(0, 3)
+            weatherSettings = false
+            page = pageIndex(intent.getIntExtra(PAGE, 0))
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt(PAGE, page)
+        outState.putBoolean("weatherSettings", weatherSettings)
         outState.putBoolean("settings", settings)
         super.onSaveInstanceState(outState)
     }
