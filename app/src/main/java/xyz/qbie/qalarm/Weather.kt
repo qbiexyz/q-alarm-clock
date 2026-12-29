@@ -74,7 +74,7 @@ private suspend fun Context.locate(passiveOnly: Boolean): Location? {
 internal fun districtName(subLocality: String?, locality: String?, county: String?, region: String?): String? {
     val parts = listOfNotNull(subLocality, locality, county, region)
         .map { it.trim() }.filter { it.length in 2..16 && it.none(Char::isISOControl) }
-    return parts.firstOrNull { it.last() in "區鎮鄉" }
+    return parts.firstOrNull { it.last() in "區鎮鄉" || it.endsWith(" District") || it.endsWith(" Township") }
         ?: parts.firstOrNull { it.last() in "縣市" }
         ?: parts.firstOrNull { it == locality || it == county || it == region }
 }
@@ -82,7 +82,7 @@ internal fun districtName(subLocality: String?, locality: String?, county: Strin
 private suspend fun Context.district(fix: Location): String? = try {
     if (!Geocoder.isPresent()) null else withTimeoutOrNull(2_500) {
         suspendCancellableCoroutine<String?> { continuation ->
-            Geocoder(this@district, Locale.TAIWAN).getFromLocation(fix.latitude, fix.longitude, 1,
+            Geocoder(this@district, if (englishUi) Locale.ENGLISH else Locale.TAIWAN).getFromLocation(fix.latitude, fix.longitude, 1,
                 object : Geocoder.GeocodeListener {
                     override fun onGeocode(addresses: List<Address>) {
                         val address = addresses.firstOrNull()
@@ -106,30 +106,48 @@ private suspend fun Context.district(fix: Location): String? = try {
 internal fun moved(distanceMeters: Float?, district: String?, previous: String?) =
     if (distanceMeters != null) distanceMeters >= 5_000 else district != null && district != previous
 
-private fun download(place: WeatherPlace): Forecast {
-    val connection = URI.create(place.endpoint).toURL().openConnection() as HttpsURLConnection
+internal fun requestWeather(endpoint: String): String {
+    val connection = URI.create(endpoint).toURL().openConnection() as HttpsURLConnection
     try {
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 8000
         connection.readTimeout = 8000
-        connection.setRequestProperty("User-Agent", "Q-Alarm-Clock/1.3 (github.com/qbiexyz/q-alarm-clock)")
+        connection.setRequestProperty("User-Agent", "Q-Alarm-Clock/1.4 (github.com/qbiexyz/q-alarm-clock)")
         check(connection.responseCode == 200)
         val body = connection.inputStream.use { it.readNBytes(131073) }
         require(body.size <= 131072)
-        return parseForecast(body.decodeToString(), place.name, Instant.now().epochSecond)
+        return body.decodeToString(throwOnInvalidSequence = true)
     } finally {
         connection.disconnect()
     }
 }
 
+private fun download(place: WeatherPlace): Forecast =
+    parseForecast(requestWeather(place.endpoint), place.name, Instant.now().epochSecond)
+
+// Keep persisted errors locale-neutral and recognize the 1.3 text on upgrade.
+internal fun weatherError(code: String): String = when (code) {
+    "" -> ""
+    "location", "找不到位置，請開啟定位或選擇縣市" -> tr(R.string.weather14_no_fix)
+    "network", "無法連線，請檢查網路" -> tr(R.string.weather14_network)
+    else -> tr(R.string.weather14_failed)
+}
+
+internal fun validSelection(key: String, city: WeatherCity?): String =
+    key.takeIf { it == AUTO_PLACE || it == city?.key || weatherCities.any { known -> known.name == key } }.orEmpty()
+
 // Main-thread state shared by the widget, forecast activity and JobService.
 // Weather never participates in direct boot, alarm scheduling or alarm backups.
 internal class Weather(private val app: ClockApp) {
     private val prefs = app.getSharedPreferences("weather", Context.MODE_PRIVATE)
-    var selected by mutableStateOf(prefs.getString("place", "").orEmpty())
+    var city by mutableStateOf(runCatching {
+        prefs.getString("manualCity", null)?.let { Json.decodeFromString<WeatherCity>(it) }
+    }.getOrNull()?.takeIf { it.key == prefs.getString("place", "") })
+        private set
+    var selected by mutableStateOf(validSelection(prefs.getString("place", "").orEmpty(), city))
         private set
     var forecast by mutableStateOf(runCatching {
-        prefs.getString("forecast", null)?.let { Json.decodeFromString<Forecast>(it) }
+        prefs.getString("forecast", null)?.takeIf { selected.isNotEmpty() }?.let { Json.decodeFromString<Forecast>(it) }
     }.getOrNull())
         private set
     var dark by mutableStateOf(prefs.getBoolean("dark", false))
@@ -138,17 +156,43 @@ internal class Weather(private val app: ClockApp) {
         private set
     var loading by mutableStateOf(false)
         private set
-    var error by mutableStateOf(prefs.getString("failure", "").orEmpty())
+    private var failure by mutableStateOf(prefs.getString("failure", "").orEmpty())
+    val error get() = weatherError(failure)
+    var fahrenheit by mutableStateOf(prefs.getBoolean("fahrenheit", false))
         private set
+    val unit get() = if (fahrenheit) "°F" else "°C"
+    fun temperature(celsius: Int, fahrenheitValue: Int? = null): String =
+        formatTemperature(celsius, fahrenheitValue, fahrenheit)
+
+    fun changeUnit(useFahrenheit: Boolean) {
+        if (fahrenheit == useFahrenheit) return
+        fahrenheit = useFahrenheit
+        prefs.edit { putBoolean("fahrenheit", fahrenheit) }
+        render()
+    }
+
+    val displayPlace: String get() = when (selected) {
+        AUTO_PLACE -> tr(R.string.weather14_auto)
+        "" -> ""
+        else -> city?.let { tr(R.string.weather14_global_title, it.name, it.country(englishUi)) }
+            ?: weatherCities.first { it.name == selected }.label(englishUi)
+    }
+
+    fun widgetPlace(data: Forecast): String = when {
+        city != null -> data.place
+        selected == AUTO_PLACE -> if (data.place == CURRENT_PLACE) tr(R.string.weather14_current) else data.place
+        else -> displayPlace
+    }
     var lastLocated by mutableLongStateOf(prefs.getLong("locationTime", 0))
         private set
     var lastAttempt by mutableLongStateOf(prefs.getLong("attemptTime", 0))
         private set
     var backgroundScheduled by mutableStateOf(false)
         private set
-    // Only the in-memory reference to the last successful forecast is used
-    // to measure movement. No coordinates go into preferences or job extras.
+    // Automatic positioning uses an in-memory reference only. The optional
+    // manual city is a public grid point, never the device location.
     private var reference: Location? = null
+    private var districtEnglish = englishUi
     private var generation = 0
     private val jobs get() = app.getSystemService(JobScheduler::class.java)
 
@@ -159,19 +203,22 @@ internal class Weather(private val app: ClockApp) {
         render()
     }
 
-    fun select(name: String) {
-        if (selected == name) return
+    fun select(name: String, manual: WeatherCity? = null) {
+        if (selected == name && city == manual) return
+        require(validSelection(name, manual) == name && (manual == null || name == manual.key))
         generation++
         cancelJob()
+        city = manual
         selected = name
         forecast = null
         loading = false
-        error = ""
+        failure = ""
         lastLocated = 0
         lastAttempt = 0
         reference = null
         prefs.edit {
             putString("place", name)
+            if (manual == null) remove("manualCity") else putString("manualCity", Json.encodeToString(manual))
             remove("forecast")
             remove("locationTime")
             remove("attemptTime")
@@ -234,17 +281,18 @@ internal class Weather(private val app: ClockApp) {
         fun begin() {
             lastAttempt = now
             loading = true
-            error = ""
+            failure = ""
             prefs.edit { putLong("attemptTime", now); remove("failure") }
         }
-        var message = "找不到位置，請開啟定位或選擇縣市"
+        var message = "location"
         try {
             if (due) begin()
             val fix = if (auto) app.locate(passiveOnly = !due) else null
             if (generation != token) return
+            val language = englishUi
             val place = if (auto) {
                 if (fix == null) {
-                    if (due) error = message
+                    if (due) failure = message
                     return
                 }
                 val fixTime = Instant.now().epochSecond - fix.elapsedRealtimeAgeMillis / 1000
@@ -258,29 +306,31 @@ internal class Weather(private val app: ClockApp) {
                 // optional geocoder, which itself can require network access.
                 if (!due && (fixTime <= previous.updated ||
                         (distance != null && !moved(distance, null, cached)))) return
-                val district = if (cached != null && distance != null && distance < 1_000) cached else app.district(fix)
+                val district = if (cached != null && districtEnglish == language && distance != null && distance < 1_000)
+                    cached else app.district(fix)
                 if (generation != token) return
                 if (!due && !moved(distance, district, cached)) return
                 if (!due) begin()
                 WeatherPlace(district ?: CURRENT_PLACE, fix.latitude, fix.longitude)
-            } else weatherCities.first { it.name == name }
+            } else city?.place ?: weatherCities.first { it.name == name }
             if (background && !canRun()) return
-            message = "無法更新天氣，請稍後重試"
+            message = "forecast"
             val latest = withContext(Dispatchers.IO) { download(place) }
             if (generation == token) {
                 reference = fix
+                districtEnglish = language
                 forecast = latest
                 prefs.edit { putString("forecast", Json.encodeToString(latest)) }
             }
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: UnknownHostException) {
-            if (generation == token && loading) error = "無法連線，請檢查網路"
+            if (generation == token && loading) failure = "network"
         } catch (_: Exception) {
-            if (generation == token && loading) error = message
+            if (generation == token && loading) failure = message
         } finally {
             if (generation == token && loading) {
-                if (error.isNotBlank()) prefs.edit { putString("failure", error) }
+                if (failure.isNotBlank()) prefs.edit { putString("failure", failure) }
                 loading = false
                 render()
             }

@@ -64,7 +64,9 @@ internal data class TimerItem(
             val duration = seconds * 1_000L
             require(duration in 1..MAX_TIMER_MS)
             return TimerItem(
-                UUID.randomUUID().toString(), label.trim().ifBlank { "計時器" },
+                // Resolve unnamed timers when displayed so a language switch can
+                // never overwrite a user-supplied label, including "Timer".
+                UUID.randomUUID().toString(), label.trim(),
                 duration, now + duration, duration,
             )
         }
@@ -95,8 +97,13 @@ private fun clockDigits(totalSeconds: Long): String {
 internal fun stopwatchDigits(ms: Long) = clockDigits(ms / 1000) + "." + (ms % 1000 / 10).pair()
 internal fun countdownDigits(ms: Long) = clockDigits((ms.coerceAtLeast(0) + 999) / 1000)
 
-internal fun presetText(seconds: Int): String = buildList {
-    if (seconds >= 3600) add("${seconds / 3600} 小時")
-    if (seconds / 60 % 60 != 0) add("${seconds / 60 % 60} 分鐘")
-    if (seconds % 60 != 0) add("${seconds % 60} 秒")
+internal fun durationText(seconds: Int, hour: String, minute: String, second: String): String = buildList {
+    if (seconds >= 3600) add("${seconds / 3600} $hour")
+    if (seconds / 60 % 60 != 0) add("${seconds / 60 % 60} $minute")
+    if (seconds % 60 != 0) add("${seconds % 60} $second")
 }.joinToString(" ")
+
+internal fun presetText(seconds: Int, short: Boolean = false) = durationText(seconds,
+    tr(R.string.tools14_hour_unit),
+    tr(if (short) R.string.tools14_short_minute else R.string.tools14_minute_unit),
+    tr(R.string.tools14_second_unit))

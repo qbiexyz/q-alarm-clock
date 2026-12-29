@@ -6,9 +6,7 @@ import java.time.LocalDate
 /** 行政院人事行政總處辦公日曆。資料來源與更新方法見 docs/taiwan-calendar.md。 */
 internal object TaiwanCalendar {
     val years: IntRange = 2025..2027
-    const val attribution =
-        "行政院人事行政總處《中華民國政府行政機關辦公日曆表》2025（10 月 20 日更新）、2026、2027 年版。\n" +
-        "本資料依政府資料開放授權條款第 1 版（Open Government Data License）公開，遵守條款即可利用。\n" +
+    val attribution get() = tr(R.string.calendar_notice) + "\n" +
         "https://data.gov.tw/dataset/14718\nhttps://data.gov.tw/license"
 
     // YYYY_MM_DD. Store only exceptions to the Monday–Friday schedule.

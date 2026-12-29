@@ -120,7 +120,7 @@ class ProbeActivity : ComponentActivity() {
         try {
             startActivity(intent)
         } catch (_: RuntimeException) {
-            Toast.makeText(this, "請在系統設定中檢查音量、鬧鐘與通知權限。", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, tr(R.string.probe_permissions), Toast.LENGTH_LONG).show()
         }
     }
 }

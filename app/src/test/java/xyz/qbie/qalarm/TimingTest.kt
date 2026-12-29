@@ -27,7 +27,7 @@ class TimingTest {
         val other = TimerItem.start("", 60, 1_000)
         assertNotEquals(first.id, other.id)
         assertEquals("茶", first.label)
-        assertEquals("計時器", other.label)
+        assertEquals("", other.label)
         val paused = first.toggle(1_125)
         assertEquals(59_875L, paused.leftAt(100_000))
         assertEquals(0L, other.leftAt(100_000))
@@ -80,7 +80,23 @@ class TimingTest {
         assertEquals("01:00", countdownDigits(60_000))
         assertEquals("01:01", countdownDigits(60_001))
         assertEquals("01:00:00", countdownDigits(3_599_999))
-        assertEquals("1 小時 2 秒", presetText(3_602))
-        assertEquals("5 分鐘", presetText(300))
+        assertEquals("1 小時 2 秒", durationText(3_602, "小時", "分鐘", "秒"))
+        assertEquals("5 分鐘", durationText(300, "小時", "分鐘", "秒"))
+    }
+
+    @Test fun unnamedTimersRemainLocalizableAndUserLabelsArePreserved() {
+        assertTrue(TimerItem.start("  ", 60, 1_000).label.isEmpty())
+        for (name in listOf("計時器", "Timer", "Tea 10%", "煮麵 3 min")) {
+            val timer = TimerItem.start(name, 60, 1_000)
+            assertEquals(name, timer.label)
+            assertEquals(name, clockJson.decodeFromString<TimerItem>(clockJson.encodeToString(timer)).label)
+        }
+    }
+
+    @Test fun durationsAreIndependentOfWallClockConventions() {
+        assertEquals("25 h 15 min 3 s", durationText(90_903, "h", "min", "s"))
+        assertEquals("1 min", durationText(60, "h", "min", "s"))
+        assertEquals("99:59:59", countdownDigits(MAX_TIMER_MS))
+        assertEquals("25:15:03.00", stopwatchDigits(90_903_000))
     }
 }

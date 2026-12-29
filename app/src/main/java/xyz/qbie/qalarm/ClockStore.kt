@@ -18,6 +18,34 @@ import androidx.core.net.toUri
 class ClockApp : Application() {
     internal val store by lazy { ClockStore(this) }
     internal val weather by lazy { Weather(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        initDisplay(this)
+        // Time-format changes do not always send ACTION_TIME_CHANGED (e.g. multi-window).
+        contentResolver.registerContentObserver(Settings.System.getUriFor(Settings.System.TIME_12_24),
+            false, object : android.database.ContentObserver(android.os.Handler(mainLooper)) {
+                override fun onChange(selfChange: Boolean) = syncDisplay()
+            })
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        syncDisplay()
+    }
+
+    // Formatting must not move an alarm, restart playback, or reset an elapsed timer.
+    internal fun syncDisplay(force: Boolean = false) {
+        if (updateDisplay(this) || force) {
+            val data = store.state
+            runCatching {
+                store.notices.channels()
+                store.notices.refresh(data, data, true)
+                store.notices.updateRinging(data)
+            }
+            runCatching { MorningWidget.render(this, data) }
+        }
+    }
 }
 
 internal val Context.clock: ClockStore get() = (applicationContext as ClockApp).store
@@ -59,7 +87,7 @@ internal class ClockStore(private val app: Context) {
 
     private fun load(): ClockData = runCatching {
         prefs.getString("snapshot", null)?.let { clockJson.decodeFromString<ClockData>(it) } ?: ClockData()
-    }.getOrElse { ClockData(warning = "無法讀取設定，請從備份還原") }
+    }.getOrElse { ClockData(warning = "read_error") }
 
     private fun event(timer: Boolean): PendingIntent {
         val route = if (timer) "timer" else "alarm"
@@ -154,6 +182,10 @@ internal class ClockStore(private val app: Context) {
 class ClockReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // AlarmManager, not a media service, handles restoration at locked boot.
+        if (intent.action == Intent.ACTION_LOCALE_CHANGED || intent.action == Intent.ACTION_TIME_CHANGED) {
+            (context.applicationContext as ClockApp).syncDisplay(force = true)
+            if (intent.action == Intent.ACTION_LOCALE_CHANGED) return
+        }
         context.clock.recover(intent.action == Intent.ACTION_TIMEZONE_CHANGED)
     }
 }

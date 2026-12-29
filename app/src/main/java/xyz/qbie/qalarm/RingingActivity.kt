@@ -85,14 +85,14 @@ private fun RingPage(signal: Signal, data: ClockData, output: String, onAnswer: 
     }
     val group = data.book.group(signal.group)
     val readout: @Composable (Boolean) -> Unit = { compact ->
-        val label = if (signal.timer) "計時結束" else if (signal.snoozed) "貪睡鬧鐘" else "鬧鐘"
-        Text(label + if (data.queue.size > 1) "  ·  還有 ${data.queue.size - 1} 個" else "",
+        val label = if (signal.timer) tr(R.string.timer_done) else if (signal.snoozed) tr(R.string.snoozed_alarm) else tr(R.string.alarm)
+        Text(queueLabel(label, data.queue.size),
             color = dawn.primary, fontSize = 17.sp)
         if (!compact) Sunrise(true, Modifier.fillMaxWidth().height(116.dp))
         Text(now.atZoneOf().format(hm), fontWeight = FontWeight.Medium, maxLines = 1,
             autoSize = TextAutoSize.StepBased(30.sp, if (compact) 64.sp else 76.sp),
             lineHeight = if (compact) 74.sp else 86.sp)
-        if (signal.title != label) Text(signal.title, fontSize = 25.sp, maxLines = 2,
+        if (signal.title.isNotBlank() && signal.title != label) Text(signal.title, fontSize = 25.sp, maxLines = 2,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         if (signal.note.isNotBlank()) Text(signal.note, Modifier.padding(top = 6.dp),
             fontSize = 17.sp, lineHeight = 23.sp, textAlign = TextAlign.Center,
@@ -102,16 +102,16 @@ private fun RingPage(signal: Signal, data: ClockData, output: String, onAnswer: 
     val controls: @Composable () -> Unit = {
         if (!signal.timer) {
             Button({ onAnswer(Answer.NAP) }, Modifier.fillMaxWidth().height(66.dp)) {
-                Text("貪睡 ${data.book.snooze} 分鐘", maxLines = 1, fontWeight = FontWeight.Bold,
+                Text(tr(R.string.snooze_for, data.book.snooze), maxLines = 1, fontWeight = FontWeight.Bold,
                     autoSize = TextAutoSize.StepBased(12.sp, 21.sp))
             }
             Spacer(Modifier.height(16.dp))
             SlideStop { onAnswer(Answer.STOP) }
         } else Button({ onAnswer(Answer.STOP) }, Modifier.fillMaxWidth().height(66.dp)) {
-            Text("停止", fontSize = 21.sp)
+            Text(tr(R.string.stop), fontSize = 21.sp)
         }
         if (group != null) TextButton({ confirming = true }, Modifier.padding(top = 16.dp)) {
-            Text("今天整組不再響", fontSize = 16.sp)
+            Text(tr(R.string.dismiss_group), fontSize = 16.sp)
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
@@ -135,10 +135,10 @@ private fun RingPage(signal: Signal, data: ClockData, output: String, onAnswer: 
     }
     if (confirming) AlertDialog(
         onDismissRequest = { confirming = false },
-        title = { Text("今天整組不再響？") },
-        text = { Text("「${group?.name}」今天剩下的鬧鐘和貪睡都會停止。") },
-        confirmButton = { TextButton({ onAnswer(Answer.GROUP) }) { Text("今天停止") } },
-        dismissButton = { TextButton({ confirming = false }) { Text("取消") } }
+        title = { Text(tr(R.string.confirm_mute)) },
+        text = { Text(tr(R.string.mute_info, group?.name.orEmpty())) },
+        confirmButton = { TextButton({ onAnswer(Answer.GROUP) }) { Text(tr(R.string.mute_today)) } },
+        dismissButton = { TextButton({ confirming = false }) { Text(tr(R.string.cancel)) } }
     )
 }
 
@@ -149,7 +149,7 @@ private fun SlideStop(stop: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth().height(66.dp).background(dawn.secondaryContainer, CircleShape)
         .semantics(mergeDescendants = true) {
             role = Role.Button
-            onClick("停止本次鬧鐘") { latest(); true }
+            onClick(tr(R.string.dismiss_now)) { latest(); true }
         }
         .pointerInput(Unit) {
             val travel = (size.width - size.height).coerceAtLeast(1).toFloat()
@@ -164,7 +164,7 @@ private fun SlideStop(stop: () -> Unit) {
                 value = (value + dx / travel).coerceIn(0f, 1f)
             }
         }, contentAlignment = Alignment.CenterStart) {
-        Text("滑動停止", Modifier.align(Alignment.Center).padding(horizontal = 62.dp), maxLines = 1,
+        Text(tr(R.string.swipe_dismiss), Modifier.align(Alignment.Center).padding(horizontal = 62.dp), maxLines = 1,
             autoSize = TextAutoSize.StepBased(10.sp, 18.sp))
         val distance = maxWidth - 66.dp
         Box(Modifier.offset { IntOffset((distance * value).roundToPx(), 0) }.padding(5.dp).size(56.dp)

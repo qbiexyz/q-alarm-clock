@@ -1,3 +1,31 @@
+# Q Dawn 1.4.0 · Q晨響驗證紀錄
+
+[English](../README.md) · [繁體中文](../README.zh-TW.md) · [Speaker compatibility / 外放相容性](../COMPATIBILITY.md)
+
+## Android 17 · API 37
+
+We tested signed release builds on a 360 dp Android 17 emulator in UTC. The screenshots show sample alarms and public city forecasts. We installed over v1.3.0 with the same signing certificate and checked existing names, notes, group switches, weather settings and the pinned widget.
+
+- Switched between English and Traditional Chinese. Checked all five tabs, notifications, the lock screen and the widget. Changing the phone's 12/24-hour preference while editing 7 PM preserved 19:00. The list and widget followed the new preference. Checked the English dial in landscape and the alarm list, forecast and world clock at 130% font size.
+- Scheduled real alarms and locked the emulator. In both languages Android reported an active, unmuted alarm stream and the app reported the phone speaker. A volume key dismissed the active alarm. The two backups were skipped, the departure reminder stayed scheduled and undo restored a backup.
+- Checked stopwatch laps and reset, a five-minute timer, its notification and pause/delete controls. Opened the world clock converter. Searched for London and checked results for multiple countries. The forecast and widget displayed London in °F and Taipei in °C. Verified the hourly and five-day rows and both widget shortcuts.
+- All 101 unit tests passed. Android Lint reported zero errors and warnings for debug and release. All 392 translatable entries have matching arguments. The packaged resources keep the two supported languages.
+
+**Device limits.** Software routing reports cannot establish how loud a phone is, whether Bluetooth headphones also play audio, or how HyperOS treats overnight battery use. Repeat the [physical checks](../COMPATIBILITY.md) on each device. Updates can be delayed by network and power restrictions.
+
+## 繁體中文
+
+測試使用 Android 17 模擬器、360 dp 寬的直向畫面及原簽章 Release APK。以 UTC 為裝置時區，預報依城市當地時間顯示。從 v1.3.0 覆蓋升級後，原有名稱、備註、群組開關、天氣設定和桌面小工具都保留。截圖使用示範資料。
+
+- 切換繁中、英文，檢查五個分頁、通知、鎖屏和桌面。編輯晚上 7 點時切換系統時間制，仍儲存為 19:00。列表和小工具跟隨系統更新。另檢查橫向英文鐘面，以及 130% 字型下的鬧鐘列表、天氣和世界時鐘。
+- 兩種語言都排定正式鬧鐘並鎖屏。系統記錄為播放中、未靜音的鬧鐘音訊，畫面回報手機喇叭。按音量鍵停止，略過兩個備用鬧鐘，保留出門提醒。按「復原」可重新排回備用鬧鐘。
+- 操作碼錶分圈與重設、五分鐘計時及通知、暫停和刪除，開啟世界時間換算。搜尋 London 可區分不同國家的同名城市。預報與小工具同步顯示倫敦華氏或台北攝氏，並核對逐時、五日預報和兩個桌面入口。
+- 101 項單元測試全部通過。Debug 和 Release 的 Android Lint 均為零錯誤、零警告。392 組可翻譯資源的格式參數一致，APK 僅保留兩種支援語言。
+
+**實機限制**　系統回報無法證明實體喇叭的音量、耳機是否同時出聲或 HyperOS 整夜省電行為。請依[外放相容性指南](../COMPATIBILITY.md)實測。網路與省電限制可能讓天氣延後更新。
+
+---
+
 # Q晨響 1.3.0 驗證紀錄
 
 測試使用 Android 17（API 37）模擬器、四欄 Pixel 桌面與原簽章的 Release APK。裝置時區為 UTC，城市預報依當地時區顯示。從 1.2.0 覆蓋升級並分輪修正，原本的「晨間」群組、單次鬧鐘、台北市設定和桌面小工具均保留。畫面使用測試資料。

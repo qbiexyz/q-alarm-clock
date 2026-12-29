@@ -22,14 +22,14 @@ import kotlin.math.abs
 
 private fun Long.shortDate(): String {
     val d = LocalDate.ofEpochDay(this)
-    return "${d.monthValue}/${d.dayOfMonth}"
+    return shortDay(d)
 }
 
 @Composable
 internal fun DateRow(label: String, date: Long, min: Long = LocalDate.now().toEpochDay(), change: (Long) -> Unit) {
     val context = LocalContext.current
     val day = LocalDate.ofEpochDay(date)
-    OptionRow(label, day.toString().replace('-', '/')) {
+    OptionRow(label, if (englishUi) day.format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", uiLocale)) else day.toString().replace('-', '/')) {
         val zone = ZoneId.systemDefault()
         DatePickerDialog(context, { _, y, m, d -> change(LocalDate.of(y, m + 1, d).toEpochDay()) },
             day.year, day.monthValue - 1, day.dayOfMonth).apply {
@@ -50,15 +50,15 @@ internal fun RuleFields(rules: Rules, next: Adjustment?, exceptions: Boolean, se
     Panel {
         if (next != null) {
             val value = if (shifted) {
-                val dir = if (rules.minutes < 0) "提前" else "延後"
-                "${rules.moveDay.shortDate()} $dir ${abs(rules.minutes)} 分"
+                val dir = if (rules.minutes < 0) tr(R.string.earlier) else tr(R.string.later)
+                tr(R.string.shifted_date, rules.moveDay.shortDate(), dir, abs(rules.minutes))
             } else whenText(next.at)
-            OptionRow("只改下一次", value) { mode = "move" }
+            OptionRow(tr(R.string.edit_next), value) { mode = "move" }
         }
-        OptionRow("休假暫停", if (paused) "${rules.pauseFrom.shortDate()} – ${rules.pauseTo.shortDate()}" else "關閉") {
+        OptionRow(tr(R.string.vacation), if (paused) "${rules.pauseFrom.shortDate()} – ${rules.pauseTo.shortDate()}" else tr(R.string.off)) {
             mode = "pause"
         }
-        if (exceptions) OptionRow("例外日期", if (days.isEmpty()) "無" else "${days.size} 天") {
+        if (exceptions) OptionRow(tr(R.string.exceptions), if (days.isEmpty()) tr(R.string.none) else dayCount(days.size)) {
             mode = "exceptions"
         }
     }
@@ -72,47 +72,47 @@ internal fun RuleFields(rules: Rules, next: Adjustment?, exceptions: Boolean, se
             val target = next?.target
             val at = next?.preview(minutes) ?: 0L
             val valid = target != null && abs(minutes) in 1..1439 && at > System.currentTimeMillis()
-            AlertDialog(onDismissRequest = close, title = { Text("只改下一次") }, text = {
+            AlertDialog(onDismissRequest = close, title = { Text(tr(R.string.edit_next)) }, text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FilterChip(advance, { advance = true }, { Text("提前") })
-                        FilterChip(!advance, { advance = false }, { Text("延後") })
+                        FilterChip(advance, { advance = true }, { Text(tr(R.string.earlier)) })
+                        FilterChip(!advance, { advance = false }, { Text(tr(R.string.later)) })
                     }
                     OutlinedTextField(amount, { if (it.length <= 4 && it.all(Char::isDigit)) amount = it },
-                        singleLine = true, label = { Text("分鐘") },
+                        singleLine = true, label = { Text(tr(R.string.minutes)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    Text(if (valid) "調整後  ${whenText(at)}" else "請選擇未來時間",
+                    Text(if (valid) tr(R.string.adjusted, whenText(at)) else tr(R.string.choose_future),
                         color = if (valid) dawn.primary else dawn.error)
                     if (exceptions && target != null && days.size < 128) TextButton({
                         set(rules.copy(moveDay = 0, minutes = 0, skips = rules.skips.filter { it >= today }.toSet() + target,
                             forces = rules.forces - target))
                         close()
-                    }) { Text("略過這次") }
+                    }) { Text(tr(R.string.skip_once)) }
                     if (shifted) TextButton({ set(rules.copy(moveDay = 0, minutes = 0)); close() }) {
-                        Text("取消調整")
+                        Text(tr(R.string.clear_change))
                     }
                 }
             }, confirmButton = {
                 TextButton({ set(rules.copy(moveDay = requireNotNull(target), minutes = minutes)); close() },
-                    enabled = valid) { Text("套用") }
-            }, dismissButton = { TextButton(close) { Text("取消") } })
+                    enabled = valid) { Text(tr(R.string.apply)) }
+            }, dismissButton = { TextButton(close) { Text(tr(R.string.cancel)) } })
         }
         "pause" -> {
             var from by rememberSaveable { mutableLongStateOf(maxOf(today, rules.pauseFrom)) }
             var to by rememberSaveable { mutableLongStateOf(maxOf(from, rules.pauseTo)) }
-            AlertDialog(onDismissRequest = close, title = { Text("休假暫停") }, text = {
+            AlertDialog(onDismissRequest = close, title = { Text(tr(R.string.vacation)) }, text = {
                 Column {
-                    DateRow("開始", from) { from = it; to = maxOf(it, to) }
-                    DateRow("結束", to, from) { to = it }
-                    Text("${(to + 1).shortDate()} 自動恢復", Modifier.padding(16.dp),
+                    DateRow(tr(R.string.start), from) { from = it; to = maxOf(it, to) }
+                    DateRow(tr(R.string.end), to, from) { to = it }
+                    Text(tr(R.string.resume_date, (to + 1).shortDate()), Modifier.padding(16.dp),
                         color = dawn.onSurfaceVariant)
                     if (paused) TextButton({ set(rules.copy(pauseFrom = 0, pauseTo = 0)); close() }) {
-                        Text("取消暫停")
+                        Text(tr(R.string.resume))
                     }
                 }
             }, confirmButton = {
-                TextButton({ set(rules.copy(pauseFrom = from, pauseTo = to)); close() }) { Text("套用") }
-            }, dismissButton = { TextButton(close) { Text("取消") } })
+                TextButton({ set(rules.copy(pauseFrom = from, pauseTo = to)); close() }) { Text(tr(R.string.apply)) }
+            }, dismissButton = { TextButton(close) { Text(tr(R.string.cancel)) } })
         }
         "exceptions" -> {
             var target by rememberSaveable { mutableLongStateOf(today) }
@@ -122,20 +122,20 @@ internal fun RuleFields(rules: Rules, next: Adjustment?, exceptions: Boolean, se
                 set(rules.copy(forces = if (ring == true) force + day else force,
                     skips = if (ring == false) skip + day else skip))
             }
-            AlertDialog(onDismissRequest = close, title = { Text("例外日期") }, text = {
+            AlertDialog(onDismissRequest = close, title = { Text(tr(R.string.exceptions)) }, text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    DateRow("日期", target) { target = it }
+                    DateRow(tr(R.string.date), target) { target = it }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        TextButton({ put(target, true) }, enabled = days.size < 128 || target in days) { Text("指定響鈴") }
-                        TextButton({ put(target, false) }, enabled = days.size < 128 || target in days) { Text("指定略過") }
+                        TextButton({ put(target, true) }, enabled = days.size < 128 || target in days) { Text(tr(R.string.force_ring)) }
+                        TextButton({ put(target, false) }, enabled = days.size < 128 || target in days) { Text(tr(R.string.force_skip)) }
                     }
                     for (day in days) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(LocalDate.ofEpochDay(day).toString(), Modifier.weight(1f), fontSize = 14.sp)
-                        Text(if (day in rules.forces) "響鈴" else "略過", color = dawn.primary)
-                        IconButton({ put(day, null) }) { Icon(Icons.Rounded.Close, "移除例外") }
+                        Text(if (day in rules.forces) tr(R.string.ring) else tr(R.string.skip), color = dawn.primary)
+                        IconButton({ put(day, null) }) { Icon(Icons.Rounded.Close, tr(R.string.remove_exception)) }
                     }
                 }
-            }, confirmButton = { TextButton(close) { Text("完成") } })
+            }, confirmButton = { TextButton(close) { Text(tr(R.string.done)) } })
         }
     }
 }

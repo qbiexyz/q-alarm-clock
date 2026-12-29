@@ -1,0 +1,92 @@
+name: Speaker compatibility / 喇叭外放回報
+description: Report what you heard on a physical phone with headphones connected. 分享耳機連線時的實機外放結果。
+title: "[Speaker] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Pick a time a few minutes ahead. Take off your headphones, check they stay connected and lock the screen. Listen for sound from the **phone itself**. If removing earbuds pauses playback, check the media status before choosing a result.
+
+        請將鬧鐘設在幾分鐘後，取下耳機，確認連線狀態再鎖屏。以**手機喇叭實際有聲**為準。耳機若會自動暫停播放，請先確認媒體狀態。
+
+        **Public report / 公開回報** — Leave out personal names, device IDs, serial numbers, locations, notifications, backups and logs. 請勿提供個人名稱、裝置識別碼、序號、地點、通知、備份或日誌。
+  - type: input
+    id: phone
+    attributes:
+      label: Phone make and model / 手機廠牌與型號
+      placeholder: e.g. Pixel 9
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Android and manufacturer OS versions / Android 與廠商系統版本
+      placeholder: e.g. Android 17, HyperOS 4
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Q Dawn version / Q晨響版本
+      placeholder: e.g. 1.4.0
+    validations:
+      required: true
+  - type: dropdown
+    id: test
+    attributes:
+      label: Test method / 測試方式
+      options:
+        - Scheduled alarm with screen locked / 一般鬧鐘，鎖屏
+        - Scheduled alarm while unlocked / 一般鬧鐘，未鎖屏
+        - Speaker test after one minute / 一分鐘後外放測試
+        - Immediate speaker test / 立即外放測試
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Headphone type / 耳機類型
+      options:
+        - Bluetooth / 藍牙
+        - Wired / 有線
+        - USB
+        - Other / 其他
+    validations:
+      required: true
+  - type: dropdown
+    id: disconnected
+    attributes:
+      label: Headphones disconnected / 耳機未連線
+      options:
+        - Phone speaker audible / 手機喇叭有聲
+        - Phone speaker silent / 手機喇叭無聲
+        - Not tested or unsure / 未測或不確定
+    validations:
+      required: true
+  - type: dropdown
+    id: connected
+    attributes:
+      label: Connected without media / 耳機已連線，未播放媒體
+      options:
+        - Phone speaker audible / 手機喇叭有聲
+        - Phone speaker silent / 手機喇叭無聲
+        - Not tested or unsure / 未測或不確定
+    validations:
+      required: true
+  - type: dropdown
+    id: playback
+    attributes:
+      label: Media playing through headphones / 耳機正在播放媒體
+      options:
+        - Phone speaker audible / 手機喇叭有聲
+        - Phone speaker silent / 手機喇叭無聲
+        - Not tested or unsure / 未測或不確定
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional observations / 補充觀察
+      description: |
+        Mention alarm volume, Do Not Disturb, the built-in or custom sound, or a difference between what you heard and the output shown.
+        可補充鬧鐘音量、勿擾模式、內建或自選鈴聲，以及畫面顯示與實際聽到的差異。

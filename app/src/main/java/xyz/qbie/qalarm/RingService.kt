@@ -19,7 +19,7 @@ class RingService : Service() {
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         .setAudioAttributes(attributes)
         .setOnAudioFocusChangeListener({ event ->
-            if (event < 0 && current != 0L) fail("音訊焦點已轉移，已停止測試。")
+            if (event < 0 && current != 0L) fail(tr(R.string.focus_lost))
         }, handler)
         .build()
     private var current = 0L
@@ -31,7 +31,7 @@ class RingService : Service() {
     private val seen = linkedSetOf<String>()
     private var limit = Build.VERSION.SDK_INT < 36
     private var failed = false
-    private var strategy = "優先喇叭"
+    private var strategy = tr(R.string.prefer_speaker)
 
     override fun onBind(intent: Intent?) = null
 
@@ -54,9 +54,9 @@ class RingService : Service() {
                 .also { it.acquire(PLAY_MS + 3_000L) }
             handler.postDelayed({ stopSelf() }, PLAY_MS)
             hasFocus = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-            if (hasFocus) play() else fail("無法取得音訊焦點，請結束通話或其他音訊後再試。")
+            if (hasFocus) play() else fail(tr(R.string.focus_failed))
         } catch (_: RuntimeException) {
-            fail("無法啟動播放，請檢查通知、鬧鐘和背景執行權限。")
+            fail(tr(R.string.play_failed))
         }
         return START_NOT_STICKY
     }
@@ -66,13 +66,13 @@ class RingService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_alarm)
             .setCategory(Notification.CATEGORY_ALARM)
-            .setContentTitle("Q晨響 · 外放測試")
-            .setContentText("15 秒內自動停止")
+            .setContentTitle(tr(R.string.probe_title))
+            .setContentText(tr(R.string.stop_after))
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(session.openApp())
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "停止響鈴", stop).build())
+            .addAction(Notification.Action.Builder(null, tr(R.string.stop_test), stop).build())
             .build()
     }
 
@@ -82,7 +82,7 @@ class RingService : Service() {
         val target = outputs.find { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
             ?: outputs.find { speaker(it.type) }
         if (target == null || !runCatching { player.setPreferredDevice(target) }.getOrDefault(false)) {
-            strategy = "系統未接受喇叭偏好"
+            strategy = tr(R.string.speaker_declined)
         }
     }
 
@@ -133,33 +133,34 @@ class RingService : Service() {
             }
             val onlySpeaker = !limit && includesSpeaker
             volume(player, onlySpeaker)
+            Live.sampled = true
             Live.route = routes(types)
             if (types.isNotEmpty()) seen.add(Live.route)
             val action = routeCheck.observe(SystemClock.elapsedRealtime(), types)
             when (action) {
                 ActionStep.RETRY -> {
-                    strategy = "重試喇叭"
+                    strategy = tr(R.string.retry_speaker)
                     selectSpeaker(player)
                 }
                 ActionStep.DEFAULT -> {
-                    strategy = if (player.setPreferredDevice(null)) "系統預設鬧鐘" else "無法重設輸出"
+                    strategy = if (player.setPreferredDevice(null)) tr(R.string.default_route) else tr(R.string.route_reset_failed)
                 }
                 ActionStep.WARN -> warn()
                 ActionStep.OBSERVE -> Unit
             }
             val report = when {
-                audio.getStreamVolume(AudioManager.STREAM_ALARM) == 0 -> "系統鬧鐘已靜音"
+                audio.getStreamVolume(AudioManager.STREAM_ALARM) == 0 -> tr(R.string.alarm_muted)
                 includesSpeaker -> strategy
-                action == ActionStep.WARN -> "未確認外放"
-                else -> "確認輸出中"
+                action == ActionStep.WARN -> tr(R.string.unconfirmed)
+                else -> tr(R.string.confirming)
             }
-            val cap = if (!onlySpeaker && session.level > 25) " · 上限 25%" else ""
+            val cap = if (!onlySpeaker && session.level > 25) " · " + tr(R.string.limit_volume) else ""
             val history = if (seen.size > 1 || warned && includesSpeaker) {
-                " · 輸出曾變動"
+                " · " + tr(R.string.route_changed)
             } else ""
             Live.detail = "$report$cap$history"
         } catch (_: RuntimeException) {
-            fail("無法讀取或切換輸出，已停止測試。")
+            fail(tr(R.string.route_failed))
         }
     }
 
@@ -178,7 +179,7 @@ class RingService : Service() {
         if (failed) return
         failed = true
         Live.detail = message
-        if (Live.route == "偵測中") Live.route = "未取得輸出"
+        if (!Live.sampled) Live.route = tr(R.string.unavailable_output)
         warn()
         stopSelf()
     }
@@ -191,10 +192,10 @@ class RingService : Service() {
         if (hasFocus) audio.abandonAudioFocusRequest(focus)
         wake?.let { if (it.isHeld) it.release() }
         if (current != 0L) {
-            if (Live.route == "偵測中") session.finish("未取得輸出", "已停止，請重新測試。")
+            if (!Live.sampled) session.finish(tr(R.string.unavailable_output), tr(R.string.test_stopped))
             else {
                 val prior = seen.filterNot { it == Live.route }
-                val summary = if (prior.isEmpty()) "" else " · 曾用${prior.joinToString("／")}"
+                val summary = if (prior.isEmpty()) "" else " · " + tr(R.string.prior_output, prior.joinToString(" / "))
                 session.finish(Live.route, Live.detail + summary)
             }
         }

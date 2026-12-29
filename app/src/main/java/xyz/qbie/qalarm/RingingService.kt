@@ -38,7 +38,7 @@ class RingingService : Service() {
         startForeground(RING_ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         if (clock.audible == head.key) return START_STICKY
         if (Live.id != 0L) {
-            Live.detail = "已停止測試，優先播放到期提醒。"
+            Live.detail = tr(R.string.probe_suspended)
             stopService(Intent(this, RingService::class.java))
         }
         silence()

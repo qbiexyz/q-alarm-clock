@@ -29,7 +29,10 @@ internal fun Alarm.withTime(value: Int, now: ZonedDateTime): Alarm =
 @Composable
 internal fun AlarmDial(alarm: Alarm, group: Group?, skipped: List<Slot>, dismiss: () -> Unit,
     fixedDate: Boolean = false, confirm: (Int) -> Unit) {
-    val dial = rememberTimePickerState(alarm.minute / 60, alarm.minute % 60, is24Hour = true)
+    // Keep the interpretation of an unfinished entry even if preferences change.
+    val format24 = rememberSaveable { is24h }
+    val dial = rememberTimePickerState(alarm.minute / 60, alarm.minute % 60, is24Hour = format24)
+    var pm by rememberSaveable { mutableStateOf(alarm.minute >= 720) }
     var typing by rememberSaveable { mutableStateOf(false) }
     var hour by rememberSaveable { mutableStateOf("") }
     var minute by rememberSaveable { mutableStateOf("") }
@@ -40,7 +43,7 @@ internal fun AlarmDial(alarm: Alarm, group: Group?, skipped: List<Slot>, dismiss
             delay(MINUTE - System.currentTimeMillis() % MINUTE + 30)
         }
     }
-    val h = if (typing) hour.toIntOrNull() ?: -1 else dial.hour
+    val h = if (typing) resolveHour(hour.toIntOrNull(), format24, pm) ?: -1 else dial.hour
     val m = if (typing) minute.toIntOrNull() ?: -1 else dial.minute
     val value = h * 60 + m
     val valid = h in 0..23 && m in 0..59
@@ -53,11 +56,11 @@ internal fun AlarmDial(alarm: Alarm, group: Group?, skipped: List<Slot>, dismiss
         }
     }
     val hint = when {
-        !valid -> "請輸入 00:00 至 23:59"
-        at == null && (!alarm.enabled || group?.enabled == false) -> "鬧鐘已關閉"
-        at == null -> "目前沒有可用的響鈴時間"
-        !alarm.enabled || group?.enabled == false -> "已關閉 · 開啟後 ${whenText(at)} 響鈴"
-        else -> remainingText(at, wall) + "響鈴"
+        !valid -> tr(if (format24) R.string.invalid_time else R.string.invalid_half_day)
+        at == null && (!alarm.enabled || group?.enabled == false) -> tr(R.string.alarm_off)
+        at == null -> tr(R.string.no_next)
+        !alarm.enabled || group?.enabled == false -> tr(R.string.off_preview, whenText(at))
+        else -> remainingText(at, wall)
     }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BoxWithConstraints(Modifier.padding(horizontal = 8.dp)) {
@@ -73,9 +76,13 @@ internal fun AlarmDial(alarm: Alarm, group: Group?, skipped: List<Slot>, dismiss
                         if (typing) {
                             Row(Modifier.widthIn(max = 336.dp).padding(8.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                NumberField(Modifier.weight(1f), "時", hour, 2, 0..23, true) { hour = it }
+                                NumberField(Modifier.weight(1f), tr(R.string.hour_field), hour, 2, if (format24) 0..23 else 1..12, true) { hour = it }
                                 Text("∶", fontSize = 30.sp, color = dawn.primary)
-                                NumberField(Modifier.weight(1f), "分", minute, 2, 0..59, true) { minute = it }
+                                NumberField(Modifier.weight(1f), tr(R.string.minute_field), minute, 2, 0..59, true) { minute = it }
+                            }
+                            if (!format24) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                FilterChip(!pm, { pm = false }, { Text(meridiem(false)) })
+                                FilterChip(pm, { pm = true }, { Text(meridiem(true)) })
                             }
                         } else TimePicker(state = dial, layoutType = if (wide) TimePickerLayoutType.Horizontal
                             else TimePickerLayoutType.Vertical)
@@ -88,18 +95,19 @@ internal fun AlarmDial(alarm: Alarm, group: Group?, skipped: List<Slot>, dismiss
                                     dial.minute = m
                                 }
                             } else {
-                                hour = clockText(value).take(2)
-                                minute = clockText(value).takeLast(2)
+                                pm = dial.hour >= 12
+                                hour = inputHour(dial.hour, format24).toString().padStart(2, '0')
+                                minute = dial.minute.toString().padStart(2, '0')
                             }
                             typing = !typing
                         }) {
-                            if (typing) Icon(Icons.Rounded.Schedule, "切換鐘面")
-                            else Icon(Icons.Rounded.Keyboard, "鍵盤輸入")
+                            if (typing) Icon(Icons.Rounded.Schedule, tr(R.string.dial_input))
+                            else Icon(Icons.Rounded.Keyboard, tr(R.string.key_input))
                         }
                         if (wide) Text(hint, Modifier.weight(1f), fontSize = 14.sp, color = hintColor)
                         else Spacer(Modifier.weight(1f))
-                        TextButton(dismiss) { Text("取消") }
-                        Button({ confirm(value) }, enabled = valid) { Text("確定") }
+                        TextButton(dismiss) { Text(tr(R.string.cancel)) }
+                        Button({ confirm(value) }, enabled = valid) { Text(tr(R.string.ok)) }
                     }
                 }
             }

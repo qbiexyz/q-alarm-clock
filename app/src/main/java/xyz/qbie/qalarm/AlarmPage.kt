@@ -27,25 +27,25 @@ import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import kotlinx.coroutines.delay
 
-internal val weekNames = listOf("一", "二", "三", "四", "五", "六", "日")
+internal val weekNames get() = List(7) { dayName(it) }
 
 internal fun repeatTitle(days: Int, taiwan: Boolean) = when {
-    days == 0 -> "單次"
-    taiwan -> "台灣上班日"
-    days == ALL_DAYS -> "每天"
-    days == MON_FRI -> "週一至週五"
-    days == 96 -> "週末"
-    else -> "週" + weekNames.filterIndexed { i, _ -> days and (1 shl i) != 0 }.joinToString("、")
+    days == 0 -> tr(R.string.once)
+    taiwan -> tr(R.string.taiwan_workdays)
+    days == ALL_DAYS -> tr(R.string.daily)
+    days == MON_FRI -> tr(R.string.mon_fri)
+    days == 96 -> tr(R.string.weekend)
+    else -> (if (englishUi) "" else "週") + weekNames.filterIndexed { i, _ -> days and (1 shl i) != 0 }.joinToString(if (englishUi) ", " else "、")
 }
 
 internal fun remainingText(time: Long, now: Long): String {
     val minutes = (time - now + MINUTE - 1) / MINUTE
     val parts = buildList {
-        if (minutes >= 1440) add("${minutes / 1440} 天")
-        if (minutes / 60 % 24 > 0) add("${minutes / 60 % 24} 小時")
-        if (minutes % 60 > 0) add("${minutes % 60} 分")
+        if (minutes >= 1440) add(tr(R.string.duration_days, minutes / 1440))
+        if (minutes / 60 % 24 > 0) add(tr(R.string.duration_hours, minutes / 60 % 24))
+        if (minutes % 60 > 0) add(tr(R.string.duration_minutes, minutes % 60))
     }
-    return if (parts.isEmpty()) "即將響鈴" else parts.joinToString(" ") + "後"
+    return if (parts.isEmpty()) tr(R.string.soon) else tr(R.string.remaining, parts.joinToString(" "))
 }
 
 @Composable
@@ -63,12 +63,12 @@ private fun NextCard(next: Signal?) {
         .padding(start = 22.dp, top = 20.dp, bottom = 20.dp, end = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1.4f)) {
-                val title = if (next?.snoozed == true) "貪睡" else "下一個鬧鐘"
-                val label = next?.title?.takeIf { it != "鬧鐘" }
+                val title = if (next?.snoozed == true) tr(R.string.snooze) else tr(R.string.next_alarm)
+                val label = next?.title?.takeIf { it.isNotBlank() }
                 Text(if (label == null) title else "$title · $label", fontSize = 14.sp, color = dawn.primary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                 if (time == null) {
-                    Text("尚未設定", Modifier.padding(top = 6.dp), fontWeight = FontWeight.Medium,
+                    Text(tr(R.string.no_alarm), Modifier.padding(top = 6.dp), fontWeight = FontWeight.Medium,
                         autoSize = TextAutoSize.StepBased(16.sp, 24.sp), maxLines = 1)
                 } else {
                     Text(time.atZoneOf().format(hm), lineHeight = 54.sp,
@@ -81,7 +81,7 @@ private fun NextCard(next: Signal?) {
         if (time != null) {
             if (next.note.isNotBlank()) Text(next.note, Modifier.padding(bottom = 4.dp, end = 10.dp),
                 fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(whenText(time).substringBefore(" ") + "  ·  " + remainingText(time, now),
+            Text(dayCaption(time) + "  ·  " + remainingText(time, now),
                 color = dawn.onSurfaceVariant, fontSize = 13.sp, lineHeight = 20.sp,
                 style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Paragraph))
         }
@@ -122,17 +122,17 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
                 AlertRow(warning.message) { resolve(warning) }
             }
             if (data.warning.isNotEmpty()) item("warning") {
-                AlertRow(data.warning, true) { store.warn("") }
+                AlertRow(warningText(data.warning), true) { store.warn("") }
             }
             if (unknown) item("calendar") {
-                Text("2025–2027 年以外暫依週一至週五", color = dawn.error, fontSize = 14.sp)
+                Text(tr(R.string.unknown_calendar), color = dawn.error, fontSize = 14.sp)
             }
             items(data.naps, key = { "nap" + it.key }) { nap ->
                 Panel {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("貪睡至 ${nap.at.atZoneOf().format(hm)}  ·  ${nap.title}",
+                        Text(tr(R.string.snoozed_until, nap.at.atZoneOf().format(hm), nap.displayTitle),
                             Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        TextButton({ store.cancelNap(nap.key) }) { Text("取消貪睡") }
+                        TextButton({ store.cancelNap(nap.key) }) { Text(tr(R.string.cancel_snooze)) }
                     }
                 }
             }
@@ -141,13 +141,13 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
                     Button({ editAlarm() }, Modifier.weight(1f).heightIn(min = 52.dp),
                         enabled = book.alarms.size < ALARM_LIMIT, contentPadding = PaddingValues(8.dp)) {
                         Icon(Icons.Rounded.Add, null)
-                        Text("新增鬧鐘", fontSize = 16.sp)
+                        Text(tr(R.string.add_alarm), maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, 16.sp))
                     }
                     FilledTonalButton({ groupId = "" }, Modifier.weight(1f).heightIn(min = 52.dp),
                         enabled = book.groups.size < GROUP_LIMIT, contentPadding = PaddingValues(8.dp)) {
                         Icon(Icons.Rounded.CreateNewFolder, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("新增群組", fontSize = 16.sp)
+                        Text(tr(R.string.add_group), maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, 16.sp))
                     }
                 }
             }
@@ -161,26 +161,26 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
                                 folded = if (id in folded) folded - id else folded + id
                             }, verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (id in folded) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
-                                    if (id in folded) "展開" else "收合", tint = dawn.onSurfaceVariant)
+                                    if (id in folded) tr(R.string.expand) else tr(R.string.collapse), tint = dawn.onSurfaceVariant)
                                 Column(Modifier.weight(1f).padding(start = 4.dp)) {
                                     Text(group.name + "  ·  " + entries.size, fontSize = 17.sp,
                                         fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val desc = when {
-                                        !group.enabled -> "整組已關閉"
-                                        group.mutedDay == today -> "今天不再響"
-                                        today in group.rules.forces -> "今天指定響鈴"
-                                        group.rules.paused(today) -> "暫停中"
-                                        group.taiwan -> "台灣上班日"
+                                        !group.enabled -> tr(R.string.group_off)
+                                        group.mutedDay == today -> tr(R.string.muted_today)
+                                        today in group.rules.forces -> tr(R.string.forced_today)
+                                        group.rules.paused(today) -> tr(R.string.paused)
+                                        group.taiwan -> tr(R.string.taiwan_workdays)
                                         else -> ""
                                     }
                                     if (desc.isNotEmpty()) Text(desc, fontSize = 12.sp, color = dawn.onSurfaceVariant)
                                 }
                             }
                             IconButton({ editAlarm(group = id) }, enabled = book.alarms.size < ALARM_LIMIT) {
-                                Icon(Icons.Rounded.Add, "在${group.name}新增鬧鐘", tint = dawn.primary)
+                                Icon(Icons.Rounded.Add, tr(R.string.add_to_group, group.name), tint = dawn.primary)
                             }
                             IconButton({ groupId = id }) {
-                                Icon(Icons.Rounded.Edit, "編輯${group.name}", Modifier.size(19.dp),
+                                Icon(Icons.Rounded.Edit, tr(R.string.edit_named_group, group.name), Modifier.size(19.dp),
                                     tint = dawn.onSurfaceVariant)
                             }
                             Switch(group.enabled, { enabled ->
@@ -190,17 +190,17 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
                                     })
                                 }
                                 if (enabled) requireNotices()
-                            }, Modifier.semantics { contentDescription = "開關${group.name}群組" })
+                            }, Modifier.semantics { contentDescription = tr(R.string.toggle_group, group.name) })
                         }
                     }
                 } else if (entries.isNotEmpty() && book.groups.isNotEmpty()) item("ungrouped") {
-                    Text("未分組", Modifier.padding(6.dp, 10.dp), fontWeight = FontWeight.SemiBold)
+                    Text(tr(R.string.ungrouped), Modifier.padding(6.dp, 10.dp), fontWeight = FontWeight.SemiBold)
                 }
                 if (id !in folded) items(entries, key = { "alarm" + it.id }) { a ->
                     val skip = data.skipped.firstOrNull { it.alarm == a.id && it.at > System.currentTimeMillis() }
                     AlarmCard(a, group, data.slots.firstOrNull { it.alarm == a.id }, today, skip,
                         { editAlarm(a.id) }, { quickTime = a.id }, {
-                            if (skip != null && !store.restoreSkipped(skip)) context.message("時間已過或排程已變更")
+                            if (skip != null && !store.restoreSkipped(skip)) context.message(tr(R.string.restore_error))
                         }) { on ->
                         store.changeBook(setOf(a.id)) { current ->
                             current.copy(alarms = current.alarms.map {
@@ -245,7 +245,7 @@ internal fun AlertRow(text: String, dismiss: Boolean = false, click: () -> Unit)
         Icon(Icons.Rounded.Info, null, tint = dawn.error, modifier = Modifier.size(20.dp))
         Text(text, Modifier.weight(1f), color = dawn.error, fontSize = 14.sp)
         Icon(if (dismiss) Icons.Rounded.Close else Icons.Rounded.ChevronRight,
-            if (dismiss) "關閉提醒" else null, tint = dawn.onSurfaceVariant)
+            if (dismiss) tr(R.string.close_alert) else null, tint = dawn.onSurfaceVariant)
     }
 }
 
@@ -255,11 +255,11 @@ private fun AlarmCard(a: Alarm, group: Group?, slot: Slot?, today: Long, skipped
     val time = clockText(a.minute)
     val enabled = a.enabled && group?.enabled != false
     val desc = buildList {
-        if (a.skipIfStopped && group != null) add("備用")
-        add(if (a.days != 0 && group?.taiwan == true && a.carry == 1) "台灣上班日隔天"
+        if (a.skipIfStopped && group != null) add(tr(R.string.backup))
+        add(if (a.days != 0 && group?.taiwan == true && a.carry == 1) tr(R.string.taiwan_next)
             else repeatTitle(a.days, group?.taiwan == true))
         if (enabled && skipped == null) {
-            if (slot == null) add("未排程")
+            if (slot == null) add(tr(R.string.unscheduled))
             else if (a.days == 0 || slot.at.atZoneOf().format(hm) != time ||
                 a.rules.pauseTo >= today) add(whenText(slot.at, LocalDate.ofEpochDay(today)))
         }
@@ -267,12 +267,12 @@ private fun AlarmCard(a: Alarm, group: Group?, slot: Slot?, today: Long, skipped
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = dawn.surface) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable(onClickLabel = "編輯鬧鐘", onClick = edit)
+            Column(Modifier.weight(1f).clickable(onClickLabel = tr(R.string.edit_alarm), onClick = edit)
                 .padding(top = 6.dp, end = 8.dp, bottom = 12.dp)
                 .alpha(if (enabled) 1f else .72f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(time, modifier = Modifier.clickable(onClickLabel = "調整時間", onClick = changeTime)
-                        .heightIn(min = 48.dp).padding(vertical = 4.dp), fontSize = 33.sp, lineHeight = 40.sp,
+                    Text(time, modifier = Modifier.clickable(onClickLabel = tr(R.string.change_time), onClick = changeTime)
+                        .heightIn(min = 48.dp).padding(vertical = 4.dp), fontSize = if (is24h) 33.sp else 27.sp, lineHeight = 40.sp,
                         fontWeight = FontWeight.Medium, maxLines = 1)
                     if (a.name.isNotBlank()) Text(a.name, Modifier.padding(start = 12.dp),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp, fontWeight = FontWeight.Medium)
@@ -282,11 +282,11 @@ private fun AlarmCard(a: Alarm, group: Group?, slot: Slot?, today: Long, skipped
                 Text(desc, color = dawn.onSurfaceVariant, fontSize = 14.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (skipped != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("本次已略過", color = dawn.primary, fontSize = 14.sp)
-                    TextButton(restore) { Text("復原") }
+                    Text(tr(R.string.skipped), color = dawn.primary, fontSize = 14.sp)
+                    TextButton(restore) { Text(tr(R.string.undo)) }
                 }
             }
-            Switch(a.enabled, set, Modifier.semantics { contentDescription = "開關$time 鬧鐘" },
+            Switch(a.enabled, set, Modifier.semantics { contentDescription = tr(R.string.toggle_alarm, time) },
                 enabled = group?.enabled != false)
         }
     }

@@ -13,16 +13,17 @@ import android.widget.RemoteViews
 import java.time.Instant
 import java.time.LocalDate
 
-internal fun whenText(time: Long, today: LocalDate = LocalDate.now()): String {
-    val value = time.atZoneOf()
-    val day = value.toLocalDate()
-    val prefix = when (day) {
-        today -> "今天"
-        today.plusDays(1) -> "明天"
-        else -> "${day.monthValue}/${day.dayOfMonth}"
+internal fun dayCaption(time: Long, today: LocalDate = LocalDate.now()): String {
+    val day = time.atZoneOf().toLocalDate()
+    return when (day) {
+        today -> tr(R.string.today)
+        today.plusDays(1) -> tr(R.string.tomorrow)
+        else -> shortDay(day)
     }
-    return "$prefix ${value.format(hm)}"
 }
+
+internal fun whenText(time: Long, today: LocalDate = LocalDate.now()): String =
+    "${dayCaption(time, today)} ${time.atZoneOf().format(hm)}"
 
 internal val Sky.icon: Int get() = when (this) {
     Sky.SUN -> R.drawable.w_sun
@@ -96,20 +97,29 @@ class MorningWidget : AppWidgetProvider() {
             val rain = forecast?.today(now)?.rain?.takeIf { size.rain }
             val sky = forecast?.let { sky(it.code, it.daylight) }
             val next = data.nextAlarm()?.takeIf { weather?.showAlarm == true && size.alarm }?.let {
-                val name = if (size.place) it.title else "鬧鐘"
+                val name = if (size.place) it.displayTitle else tr(R.string.alarm)
                 "${whenText(it.at)} · $name"
             }
             val label = when {
-                forecast != null && forecast.stale(now) && !size.place -> "舊資料"
-                forecast != null && forecast.stale(now) -> "${forecast.updatedAt()} 更新"
-                forecast != null -> forecast.place
-                !size.place -> if (weather?.selected.isNullOrEmpty()) "設定" else "更新"
-                weather == null -> "解鎖後查看天氣"
+                forecast != null && forecast.stale(now) && !size.place -> tr(R.string.stale)
+                forecast != null && forecast.stale(now) -> tr(R.string.updated_at, forecast.updatedAt())
+                forecast != null -> weather.widgetPlace(forecast)
+                !size.place -> if (weather?.selected.isNullOrEmpty()) tr(R.string.set_up) else tr(R.string.refresh)
+                weather == null -> tr(R.string.unlock_weather)
                 weather.selected.isBlank() -> context.getString(R.string.widget_weather)
-                weather.loading -> "正在更新"
-                else -> "點一下更新天氣"
+                weather.loading -> tr(R.string.updating)
+                else -> tr(R.string.tap_refresh)
             }
             val views = RemoteViews(context.packageName, R.layout.morning_widget)
+            // Let TextClock handle noon, midnight and minute ticks. Keep the
+            // period visible without giving it the same weight as the digits.
+            val pattern = android.text.SpannableString(tr(R.string.widget_time_12))
+            val marker = pattern.indexOf('a')
+            if (marker >= 0) {
+                pattern.setSpan(android.text.style.RelativeSizeSpan(0.42f), marker, marker + 1,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                views.setCharSequence(R.id.widget_clock, "setFormat12Hour", pattern)
+            }
             val clock = context.openClock(0)
             val details = context.openClock(WEATHER_PAGE)
             views.setOnClickPendingIntent(R.id.widget, clock)
@@ -129,19 +139,25 @@ class MorningWidget : AppWidgetProvider() {
             visible(R.id.weather_label, forecast == null || size.place || (size.width >= 130 && forecast.stale(now)))
             views.setImageViewResource(R.id.weather_icon, sky?.icon ?: R.drawable.w_partly)
             views.setContentDescription(R.id.weather_icon, sky?.title)
-            views.setTextViewText(R.id.weather_temp, forecast?.let { "${it.temp}°" }.orEmpty())
+            views.setTextViewText(R.id.weather_temp, forecast?.let {
+                weather.temperature(it.temp, it.tempF).removeSuffix("°") + weather.unit
+            }.orEmpty())
             visible(R.id.weather_temp, forecast != null)
-            views.setTextViewText(R.id.weather_label, label)
             visible(R.id.weather_drop, rain != null)
             visible(R.id.weather_rain, rain != null)
             views.setTextViewText(R.id.weather_rain, rain?.let { "$it%" }.orEmpty())
-            views.setContentDescription(R.id.weather_rain, rain?.let { "今日最高降雨機率 $it%" })
+            views.setContentDescription(R.id.weather_rain, rain?.let { tr(R.string.rain_chance, it) })
             views.setTextViewText(R.id.next, next.orEmpty())
             visible(R.id.next, next != null)
             val today = LocalDate.now()
-            views.setTextViewText(R.id.widget_day, if (!size.fullDate) "${today.monthValue}/${today.dayOfMonth}"
-                else context.getString(R.string.widget_date,
-                today.monthValue, today.dayOfMonth, "一二三四五六日"[today.dayOfWeek.value - 1].toString()))
+            views.setTextViewText(R.id.widget_day, widgetDate(today, size.fullDate))
+            val maxLabel = (size.width - (if (rain != null) 183 else if (forecast != null) 103 else 48)).coerceAtLeast(36)
+            val paint = android.text.TextPaint().apply {
+                textSize = (if (size.small) 13 else 16) * density *
+                    context.resources.configuration.fontScale.coerceIn(1f, 1.18f)
+            }
+            views.setTextViewText(R.id.weather_label, android.text.TextUtils.ellipsize(
+                label, paint, maxLabel * density, android.text.TextUtils.TruncateAt.END))
             // A launcher cell stays the same size even with enlarged system fonts.
             // Limit single-line labels while allowing the main clock to auto-size.
             val scale = context.resources.configuration.fontScale.coerceIn(1f, 1.18f)

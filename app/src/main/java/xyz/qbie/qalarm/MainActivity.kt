@@ -40,17 +40,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal const val WEATHER_PAGE = 4
-internal val clockTabs = listOf("鬧鐘", "碼錶", "計時器", "世界時鐘", "天氣")
+internal val clockTabs = listOf(R.string.alarm_tab, R.string.watch_tab, R.string.timer_tab,
+    R.string.world_tab, R.string.weather_tab)
 internal fun pageIndex(value: Int) = value.takeIf { it in clockTabs.indices } ?: 0
 
-internal enum class SystemIssue(val message: String) {
-    VOLUME("系統鬧鐘已靜音"),
-    EXACT("請允許鬧鐘和提醒"),
-    NOTICES("請開啟通知"),
-    PRIORITY("請提高響鈴通知重要性，以顯示全螢幕"),
-    LIVE("請開啟碼錶與倒數進度通知"),
-    FULL("請允許鎖定時全螢幕響鈴"),
-    SCHEDULE("排程失敗，點一下重試"),
+internal enum class SystemIssue(private val textId: Int) {
+    VOLUME(R.string.alarm_muted),
+    EXACT(R.string.grant_alarms),
+    NOTICES(R.string.grant_notifications),
+    PRIORITY(R.string.grant_importance),
+    LIVE(R.string.grant_progress),
+    FULL(R.string.grant_fullscreen),
+    SCHEDULE(R.string.schedule_error);
+
+    val message get() = tr(textId)
 }
 
 internal fun alarmSilent(index: Int, muted: Boolean): Boolean = index == 0 || muted
@@ -96,7 +99,7 @@ class MainActivity : ComponentActivity() {
                 BoxWithConstraints(Modifier.fillMaxSize().background(dawn.background).safeDrawingPadding()) {
                     val compact = maxHeight < 480.dp && maxWidth >= 540.dp
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        val tabs = clockTabs
+                        val tabs = clockTabs.map { tr(it) }
                         val icons = listOf(Icons.Rounded.Alarm, Icons.Rounded.Timer, Icons.Rounded.HourglassEmpty,
                             Icons.Rounded.Public, Icons.Rounded.WbSunny)
                         CompositionLocalProvider(LocalContentColor provides dawn.onBackground) {
@@ -113,32 +116,32 @@ class MainActivity : ComponentActivity() {
                                                 verticalAlignment = Alignment.CenterVertically) {
                                                 Icon(icons[i], null, Modifier.size(20.dp))
                                                 Spacer(Modifier.width(6.dp))
-                                                Text(name, maxLines = 1, fontWeight = FontWeight.Medium,
+                                                Text(if (i == 3) tr(R.string.world_short) else name, maxLines = 1, fontWeight = FontWeight.Medium,
                                                     autoSize = TextAutoSize.StepBased(8.sp, 16.sp))
                                             }
                                         }
                                     }
                                     if (forecastPage) WeatherRefresh()
                                     IconButton(goToSettings) {
-                                        Icon(Icons.Rounded.Settings, if (forecastPage) "天氣設定" else "設定")
+                                        Icon(Icons.Rounded.Settings, if (forecastPage) tr(R.string.weather_settings) else tr(R.string.settings))
                                     }
                                 }
                             } else Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().height(68.dp)
                                 .padding(start = if (inSettings) 8.dp else 22.dp, end = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 if (inSettings) IconButton(back) {
-                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回")
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr(R.string.back))
                                 }
                                 Text(when {
-                                    weatherSettings -> "天氣與小工具"
-                                    settings -> "設定"
+                                    weatherSettings -> tr(R.string.weather_widget)
+                                    settings -> tr(R.string.settings)
                                     else -> tabs[page]
                                 },
                                     Modifier.weight(1f).semantics { heading() },
-                                    fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                                    maxLines = 1, autoSize = TextAutoSize.StepBased(18.sp, 27.sp), fontWeight = FontWeight.Bold)
                                 if (forecastPage) WeatherRefresh()
                                 if (!inSettings) IconButton(goToSettings) {
-                                    Icon(Icons.Rounded.Settings, if (forecastPage) "天氣設定" else "設定",
+                                    Icon(Icons.Rounded.Settings, if (forecastPage) tr(R.string.weather_settings) else tr(R.string.settings),
                                         tint = dawn.onSurfaceVariant)
                                 }
                             }
@@ -180,7 +183,7 @@ class MainActivity : ComponentActivity() {
                                         onClick = { page = i },
                                         icon = { Icon(icons[i], null) },
                                         label = {
-                                            Text(name, Modifier.padding(horizontal = 2.dp), maxLines = 1, letterSpacing = 0.sp,
+                                            Text(if (i == 3) tr(R.string.world_short) else name, Modifier.padding(horizontal = 1.dp), maxLines = 1, letterSpacing = 0.sp,
                                                 autoSize = TextAutoSize.StepBased(7.sp, 12.sp, .5.sp))
                                         },
                                         colors = NavigationBarItemDefaults.colors(
@@ -216,6 +219,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        (application as ClockApp).syncDisplay()
         clock.recover()
         refresh()
     }
@@ -237,7 +241,7 @@ class MainActivity : ComponentActivity() {
             data.nextTimer()?.let { it <= android.os.SystemClock.elapsedRealtime() - 1000 } == true
         if (due) {
             runCatching { startForegroundService(Intent(this, RingingService::class.java).setAction(DUE)) }
-                .onFailure { clock.warn("背景響鈴受限，請檢查鬧鐘和電池設定") }
+                .onFailure { clock.warn("alarm_background") }
         }
         val scheduled = clock.state.nextWall() != null || clock.state.timers.isNotEmpty()
         issues = buildList {
@@ -278,7 +282,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         runCatching { startActivity(intent) }.onFailure {
-            Toast.makeText(this, "請到系統設定檢查權限和音量", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, tr(R.string.check_permissions), Toast.LENGTH_LONG).show()
         }
     }
 }

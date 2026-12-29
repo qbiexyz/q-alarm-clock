@@ -21,7 +21,9 @@ class ForecastTest {
 
     @Test fun currentConditionsRemainSeparateFromFutureHoursAndMissingTemperatures() {
         assertEquals(23, data.temp)
-        assertEquals(Day("2026-12-28", 25, 19, 1, 30), data.today(now))
+        assertEquals(73, data.tempF)
+        assertEquals(76, data.remaining(now).last().tempF)
+        assertEquals(Day("2026-12-28", 25, 19, 1, 30, highF = 78, lowF = 66), data.today(now))
         assertEquals(100, data.days.last().rain)
         assertEquals(data.days.drop(1), data.upcoming(now))
         assertEquals(2, data.remaining(now).size)
@@ -50,6 +52,7 @@ class ForecastTest {
     @Test fun lateNightIncludesAllOfTomorrowAndFiveSubsequentDatesEvenWhenCached() {
         val forecast = fullForecast(midnight + 7200)
         assertEquals(16, forecast.feelsLike)
+        assertEquals(60, forecast.feelsLikeF)
         val late = midnight + 86399
         val tomorrow = midnight + 86400
         val hours = forecast.remaining(late)
@@ -157,7 +160,8 @@ class ForecastTest {
     }
 
     @Test fun weatherIsTheFifthTabAndExistingNotificationTargetsAreStable() {
-        assertEquals(listOf("鬧鐘", "碼錶", "計時器", "世界時鐘", "天氣"), clockTabs)
+        assertEquals(listOf(R.string.alarm_tab, R.string.watch_tab, R.string.timer_tab,
+            R.string.world_tab, R.string.weather_tab), clockTabs)
         assertEquals(4, WEATHER_PAGE)
         for (index in clockTabs.indices) assertEquals(index, pageIndex(index))
         assertEquals(0, pageIndex(-1))

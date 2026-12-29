@@ -12,7 +12,7 @@
                 android:gravity="center" android:textSize="15sp" android:text="@string/app_name" />
             <TextClock android:id="@+id/widget_clock"
                 android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-                android:gravity="center" android:format12Hour="@string/widget_time"
+                android:gravity="center" android:format12Hour="@string/widget_time_12"
                 android:format24Hour="@string/widget_time" android:textColor="#FFFFFF"
                 android:shadowColor="#9908172A" android:shadowRadius="6" android:shadowDy="2"
                 android:fontFeatureSettings="tnum" android:fontFamily="sans-serif-light"
@@ -29,7 +29,7 @@
         <TextView android:id="@+id/weather_temp" style="@style/WidgetType"
             android:layout_marginStart="6dp" android:textSize="19sp" android:fontFamily="sans-serif-medium" />
         <TextView android:id="@+id/weather_label" style="@style/WidgetType"
-            android:text="@string/widget_weather" android:layout_marginStart="8dp" />
+            android:text="@string/widget_weather" android:ellipsize="end" android:layout_marginStart="8dp" />
         <ImageView android:id="@+id/weather_drop" android:layout_width="13dp" android:layout_height="15dp"
             android:layout_marginStart="12dp" android:src="@drawable/w_drop" android:visibility="gone"
             android:contentDescription="@null" />

@@ -78,14 +78,16 @@ internal class ClockNotices(private val app: Context) {
     val liveEnabled get() = manager.getNotificationChannel(LIVE_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
     val fullScreen get() = Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()
 
-    init {
+    init { channels() }
+
+    fun channels() {
         manager.createNotificationChannels(listOf(
-            NotificationChannel(RING_CHANNEL, "鬧鐘與計時結束", NotificationManager.IMPORTANCE_HIGH).apply {
+            NotificationChannel(RING_CHANNEL, tr(R.string.ring_channel), NotificationManager.IMPORTANCE_HIGH).apply {
                 setSound(null, null)
                 enableVibration(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
-            NotificationChannel(LIVE_CHANNEL, "碼錶與倒數進度", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel(LIVE_CHANNEL, tr(R.string.live_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
                 setSound(null, null)
                 enableVibration(false)
             }
@@ -98,13 +100,12 @@ internal class ClockNotices(private val app: Context) {
         val inApp = ringInApp(resumed,
             app.getSystemService(PowerManager::class.java)?.isInteractive == true,
             app.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false)
-        val prefix = if (head.timer) "計時結束" else if (head.snoozed) "貪睡" else "鬧鐘"
-        val extra = if (size > 1) "  ·  還有 ${size - 1} 個" else ""
-        val summary = "$prefix  ${head.at.atZoneOf().format(hm)}$extra"
+        val prefix = if (head.timer) tr(R.string.timer_done) else if (head.snoozed) tr(R.string.snooze) else tr(R.string.alarm)
+        val summary = queueLabel("$prefix  ${head.at.atZoneOf().format(hm)}", size)
         return NotificationCompat.Builder(app, RING_CHANNEL)
             .setSmallIcon(R.drawable.ic_alarm)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setContentTitle(head.title)
+            .setContentTitle(head.displayTitle)
             .setContentText(head.note.ifBlank { summary })
             .apply {
                 if (head.note.isNotBlank()) {
@@ -121,10 +122,17 @@ internal class ClockNotices(private val app: Context) {
                 // Avoid a persistent heads-up panel over our own controls. This
                 // affects notification presentation only, never AlarmSound.
                 if (inApp) setSilent(true) else setFullScreenIntent(show, true)
-                if (!head.timer) addAction(0, "貪睡 $snooze 分鐘", action(Answer.NAP))
-                if (head.timer) addAction(0, "停止", action(Answer.STOP))
-                else addAction(0, "滑動停止", show)
+                if (!head.timer) addAction(0, tr(R.string.snooze_for, snooze), action(Answer.NAP))
+                if (head.timer) addAction(0, tr(R.string.stop), action(Answer.STOP))
+                else addAction(0, tr(R.string.swipe_dismiss), show)
             }.build()
+    }
+
+    fun updateRinging(data: ClockData) {
+        val head = data.queue.firstOrNull() ?: return
+        if (app.clock.audible != head.key || !enabled ||
+            app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        manager.notify(RING_ID, ringing(head, data.queue.size, data.book.snooze))
     }
 
     private fun live(title: String, stamp: Long, timer: Boolean): Notification {
@@ -161,7 +169,7 @@ internal class ClockNotices(private val app: Context) {
             val watch = data.watch
             if (watch.start == 0L) manager.cancel(WATCH_ID)
             else {
-                val label = if (watch.laps.isEmpty()) "碼錶" else "碼錶  ·  第 ${watch.laps.size + 1} 圈"
+                val label = if (watch.laps.isEmpty()) tr(R.string.watch_tab) else tr(R.string.watch_laps, watch.laps.size + 1)
                 manager.notify(WATCH_ID, live(label, watch.start - watch.elapsed, false))
             }
         }
@@ -171,7 +179,7 @@ internal class ClockNotices(private val app: Context) {
         }
         for (timer in started) {
             if (force || timer !in old.timers) {
-                manager.notify(timer.id, TIMER_ID, live(timer.label, timer.end, true))
+                manager.notify(timer.id, TIMER_ID, live(timer.label.ifBlank { tr(R.string.timer_tab) }, timer.end, true))
             }
         }
     }

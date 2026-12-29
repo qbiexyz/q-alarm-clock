@@ -65,21 +65,21 @@ internal fun NumberField(
 @Composable
 private fun RepeatPicker(days: Int, taiwan: Boolean, pick: (Int) -> Unit) {
     Column {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(days == 0, { pick(0) }, { Text("單次") })
-            if (taiwan) FilterChip(days != 0, { pick(MON_FRI) }, { Text("台灣上班日") })
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(days == 0, { pick(0) }, { Text(tr(R.string.once)) })
+            if (taiwan) FilterChip(days != 0, { pick(MON_FRI) }, { Text(tr(R.string.taiwan_workdays)) })
             else {
-                FilterChip(days == MON_FRI, { pick(MON_FRI) }, { Text("平日") })
-                FilterChip(days == ALL_DAYS, { pick(ALL_DAYS) }, { Text("每天") })
+                FilterChip(days == MON_FRI, { pick(MON_FRI) }, { Text(tr(R.string.weekdays)) })
+                FilterChip(days == ALL_DAYS, { pick(ALL_DAYS) }, { Text(tr(R.string.daily)) })
             }
         }
         if (!taiwan) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             weekNames.forEachIndexed { i, day ->
                 val selected = days and (1 shl i) != 0
                 Surface(selected = selected, onClick = { pick(days xor (1 shl i)) },
-                    modifier = Modifier.weight(1f).aspectRatio(1f).semantics { contentDescription = "週$day" },
+                    modifier = Modifier.weight(1f).aspectRatio(1f).semantics { contentDescription = dayName(i, long = true) },
                     color = if (selected) dawn.primary else dawn.secondaryContainer, shape = CircleShape) {
-                    Box(contentAlignment = Alignment.Center) { Text(day, fontSize = 15.sp) }
+                    Box(contentAlignment = Alignment.Center) { Text(if (englishUi) day.take(2) else day, fontSize = 15.sp) }
                 }
             }
         }
@@ -124,7 +124,7 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
         val now = ZonedDateTime.now()
         if (ready.enabled && ready.days == 0 && date < nextDate(time, now) &&
             nextSlot(ready, group?.copy(enabled = true), now.toInstant().toEpochMilli(), now.zone) == null) {
-            context.message("時間已過，請重新選擇")
+            context.message(tr(R.string.time_passed))
         } else {
             val added = batch(ready, count, interval, now).mapIndexed { index, a ->
                 if (index > 0 && group != null && backups) a.copy(skipIfStopped = true) else a
@@ -142,58 +142,59 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
             }
             close()
             if (ready.enabled) requireNotices()
-            if (multiple) context.message("已新增 $count 個鬧鐘")
+            if (multiple) context.message(tr(R.string.alarms_added, count))
         }
     }
-    Editor(if (old == null) "新增鬧鐘" else "編輯鬧鐘", valid, close, save) {
+    Editor(if (old == null) tr(R.string.add_alarm) else tr(R.string.edit_alarm), valid, close, save) {
         Row(Modifier.fillMaxWidth().clickable { mode = "time" }.padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Text(clockText(time), fontSize = 52.sp, lineHeight = 62.sp, fontWeight = FontWeight.Medium,
+            Text(clockText(time), fontSize = if (is24h) 52.sp else 40.sp, lineHeight = 62.sp, fontWeight = FontWeight.Medium,
                 color = dawn.primary)
             Spacer(Modifier.width(12.dp))
-            Icon(Icons.Rounded.Schedule, "選擇時間", tint = dawn.primary, modifier = Modifier.size(24.dp))
+            Icon(Icons.Rounded.Schedule, tr(R.string.pick_time), tint = dawn.primary, modifier = Modifier.size(24.dp))
         }
         RepeatPicker(item.days, group?.taiwan == true) { item = item.copy(days = it) }
         Panel {
-            if (item.days == 0) DateRow("日期", date) { explicitDate = it }
-            OptionRow("群組", group?.name ?: "未分組") { mode = "groups" }
-            if (group != null && !multiple) ToggleRow("前面鬧鐘已停止時略過", item.skipIfStopped) {
+            if (item.days == 0) DateRow(tr(R.string.date), date) { explicitDate = it }
+            OptionRow(tr(R.string.group), group?.name ?: tr(R.string.ungrouped)) { mode = "groups" }
+            if (group != null && !multiple) ToggleRow(tr(R.string.skip_after_dismiss), item.skipIfStopped) {
                 item = item.copy(skipIfStopped = it)
             }
-            if (old == null) ToggleRow("批次新增", multiple) { multiple = it }
-            if (group != null && multiple) ToggleRow("第二個起設為備用鬧鐘", backups) { backups = it }
+            if (old == null) ToggleRow(tr(R.string.create_batch), multiple) { multiple = it }
+            if (group != null && multiple) ToggleRow(tr(R.string.batch_backups), backups) { backups = it }
         }
-        if (!validDate) Text("請選擇未來的日期或時間", color = dawn.error)
+        if (!validDate) Text(tr(R.string.future_only), color = dawn.error)
         if (multiple) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                NumberField(Modifier.weight(1f), "間隔（分鐘）", step, 3, 1..720) { step = it }
-                NumberField(Modifier.weight(1f), "次數", amount, 2, 2..48) { amount = it }
+                NumberField(Modifier.weight(1f), tr(R.string.interval), step, 3, 1..720) { step = it }
+                NumberField(Modifier.weight(1f), tr(R.string.count), amount, 2, 2..48) { amount = it }
             }
             if (correctBatch) {
                 Text(List(count) {
                     val total = time + it * interval
-                    (if (total >= 1440) "隔天 " else "") + clockText(total % 1440)
+                    val label = clockText(total % 1440)
+                    if (total >= 1440) tr(R.string.next_day, label) else label
                 }.joinToString("　"),
                     fontSize = 15.sp, color = dawn.primary)
-            } else if (!correctBatch) Text("可新增 2–48 次，間隔 1–720 分，總長需小於一天且總數不超過 256。",
+            } else if (!correctBatch) Text(tr(R.string.batch_limits),
                 fontSize = 14.sp, color = dawn.error)
         }
         OutlinedTextField(item.name, { item = item.copy(name = it.take(64)) }, Modifier.fillMaxWidth(),
-            singleLine = true, label = { Text("名稱（選填）") }, shape = RoundedCornerShape(16.dp))
+            singleLine = true, label = { Text(tr(R.string.alarm_name)) }, shape = RoundedCornerShape(16.dp))
         OutlinedTextField(item.note, { item = item.copy(note = it.take(200)) }, Modifier.fillMaxWidth(),
-            maxLines = 4, label = { Text("備註（選填）") }, shape = RoundedCornerShape(16.dp),
+            maxLines = 4, label = { Text(tr(R.string.alarm_note)) }, shape = RoundedCornerShape(16.dp),
             supportingText = if (item.note.isBlank()) null else ({
-                Text("響鈴與通知會顯示　${item.note.length}/200")
+                Text(tr(R.string.note_visibility, item.note.length))
             }))
         Panel {
-            ToneRow(item.tone, inherit = if (group?.tone != null) "跟隨群組" else "跟隨預設") {
+            ToneRow(item.tone, inherit = if (group?.tone != null) tr(R.string.group_sound_default) else tr(R.string.use_default)) {
                 item = item.copy(tone = it)
             }
-            ToggleRow("震動", item.vibrate) { item = item.copy(vibrate = it) }
+            ToggleRow(tr(R.string.vibrate), item.vibrate) { item = item.copy(vibrate = it) }
         }
         if (old != null) {
             RuleFields(item.rules, preview, item.days != 0) { item = item.copy(rules = it) }
-            TextButton({ mode = "delete" }, Modifier.fillMaxWidth()) { Text("刪除鬧鐘", color = dawn.error) }
+            TextButton({ mode = "delete" }, Modifier.fillMaxWidth()) { Text(tr(R.string.delete_alarm), color = dawn.error) }
         }
     }
     when (mode) {
@@ -202,9 +203,9 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
             mode = ""
         }
         "groups" -> {
-            val options = listOf("未分組") + book.groups.map { it.name } +
-                if (book.groups.size < GROUP_LIMIT) listOf("＋ 新增群組") else emptyList()
-            PickOne("群組", options, book.groups.indexOf(group) + 1, { mode = "" }) { index ->
+            val options = listOf(tr(R.string.ungrouped)) + book.groups.map { it.name } +
+                if (book.groups.size < GROUP_LIMIT) listOf("＋ " + tr(R.string.add_group)) else emptyList()
+            PickOne(tr(R.string.group), options, book.groups.indexOf(group) + 1, { mode = "" }) { index ->
                 if (index > book.groups.size) mode = "newgroup"
                 else {
                     val picked = book.groups.getOrNull(index - 1)
@@ -215,7 +216,7 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
         "newgroup" -> GroupEditor(store, null, { mode = "" }) { id ->
             if (id != null) item = item.copy(group = id)
         }
-        "delete" -> Confirm("刪除鬧鐘？", clockText(item.minute), "刪除", { mode = "" }) {
+        "delete" -> Confirm(tr(R.string.confirm_delete_alarm), clockText(item.minute), tr(R.string.delete), { mode = "" }) {
             store.changeBook { b -> b.copy(alarms = b.alarms.filterNot { it.id == item.id }) }
             close()
         }
@@ -241,23 +242,23 @@ internal fun GroupEditor(store: ClockStore, old: Group?, close: () -> Unit, save
         close()
         saved(if (old == null && book.alarms.size < ALARM_LIMIT) ready.id else null)
     }
-    Editor(if (old == null) "新增群組" else "編輯群組", group.name.isNotBlank() && !duplicate, close, save) {
+    Editor(if (old == null) tr(R.string.add_group) else tr(R.string.edit_group), group.name.isNotBlank() && !duplicate, close, save) {
         OutlinedTextField(group.name, { group = group.copy(name = it.take(40)) }, Modifier.fillMaxWidth(),
-            label = { Text("群組名稱") }, singleLine = true, shape = RoundedCornerShape(16.dp))
-        if (duplicate) Text("已有同名群組", color = dawn.error)
+            label = { Text(tr(R.string.group_name)) }, singleLine = true, shape = RoundedCornerShape(16.dp))
+        if (duplicate) Text(tr(R.string.group_duplicate), color = dawn.error)
         Panel {
-            ToneRow(group.tone, "群組鈴聲", "跟隨預設") { group = group.copy(tone = it) }
-            ToggleRow("台灣上班日", group.taiwan) { group = group.copy(taiwan = it) }
+            ToneRow(group.tone, tr(R.string.group_sound), tr(R.string.use_default)) { group = group.copy(tone = it) }
+            ToggleRow(tr(R.string.taiwan_workdays), group.taiwan) { group = group.copy(taiwan = it) }
         }
-        if (group.taiwan) Text("重複鬧鐘依辦公日曆，單次鬧鐘保留指定日期。", fontSize = 14.sp,
+        if (group.taiwan) Text(tr(R.string.calendar_rules), fontSize = 14.sp,
             color = dawn.onSurfaceVariant)
         RuleFields(group.rules, next, true) { group = group.copy(rules = it) }
-        if (group.mutedDay == today) TextButton({ group = group.copy(mutedDay = 0) }) { Text("恢復今天響鈴") }
+        if (group.mutedDay == today) TextButton({ group = group.copy(mutedDay = 0) }) { Text(tr(R.string.unmute_today)) }
         if (old != null) TextButton({ deleting = true }, Modifier.fillMaxWidth()) {
-            Text("刪除群組", color = dawn.error)
+            Text(tr(R.string.delete_group), color = dawn.error)
         }
     }
-    if (deleting) Confirm("刪除群組？", "「${group.name}」和其中 ${entries.size} 個鬧鐘都會刪除。", "全部刪除",
+    if (deleting) Confirm(tr(R.string.confirm_delete_group), tr(R.string.group_warning, group.name, entries.size), tr(R.string.delete_all),
         { deleting = false }) {
         store.changeBook { b -> b.copy(groups = b.groups.filterNot { it.id == group.id },
             alarms = b.alarms.filterNot { it.group == group.id }) }

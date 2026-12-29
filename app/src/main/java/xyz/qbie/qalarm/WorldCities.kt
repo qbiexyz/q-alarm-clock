@@ -7,9 +7,8 @@ import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.abs
 
-// Search aliases supplement the device's zh-TW exemplar city names. Keep distinct
+// Search aliases supplement the device's localized exemplar city names. Keep distinct
 // locations even if they have the same offset or share today's daylight rules.
 private val familiar = mapOf(
     "Asia/Taipei" to "台北 臺北 Taiwan 台灣",
@@ -50,23 +49,27 @@ private val continents = setOf(
 
 private fun searchKey(s: String) = s.lowercase(Locale.ROOT).replace('臺', '台').filter { it.isLetterOrDigit() }
 
-internal data class WorldCity(val id: String, val name: String) {
-    private val keys = listOf(name, id, familiar[id].orEmpty()).map(::searchKey)
+internal data class WorldCity(val id: String, val chinese: String, val english: String) {
+    private val keys = listOf(chinese, english, id, familiar[id].orEmpty()).map(::searchKey)
 
+    val name: String get() = if (englishUi) english else chinese
     fun matches(query: String) = searchKey(query).let { key -> keys.any { key in it } }
 }
 
-internal fun worldCity(id: String, localizedName: String?): WorldCity {
-    val name = familiar[id]?.substringBefore(' ')
-        ?: localizedName?.takeIf { it.isNotBlank() }
+internal fun worldCity(id: String, localizedName: String?, englishName: String? = null): WorldCity {
+    val english = englishName?.takeIf { it.isNotBlank() }
         ?: id.substringAfterLast('/').replace('_', ' ')
-    return WorldCity(id, name)
+    val chinese = familiar[id]?.substringBefore(' ')
+        ?: localizedName?.takeIf { it.isNotBlank() }
+        ?: english
+    return WorldCity(id, chinese, english)
 }
 
-internal fun worldCatalog(ids: Set<String>, localize: (String) -> String?): List<WorldCity> {
+internal fun worldCatalog(ids: Set<String>, englishName: (String) -> String? = { null },
+    localize: (String) -> String?): List<WorldCity> {
     val available = ids.filter { it.substringBefore('/') in continents }
     return (familiar.keys.filter { it in ids || it == "UTC" } + available.sortedBy { it.substringAfterLast('/') })
-        .distinct().map { worldCity(it, localize(it)) }
+        .distinct().map { worldCity(it, localize(it), englishName(it)) }
 }
 
 internal fun addWorldCity(ids: List<String>, newId: String, canonical: (String) -> String): List<String> {
@@ -80,38 +83,26 @@ internal fun moveWorldCity(ids: List<String>, index: Int, step: Int): List<Strin
     return ids.toMutableList().apply { add(target, removeAt(index)) }
 }
 
-private val clockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+internal fun worldTime(time: ZonedDateTime, format: DateTimeFormatter = hm): String = time.format(format)
 
-internal fun worldTime(time: ZonedDateTime): String = time.format(clockFormat)
+private val shortEnglishDate = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)
+private val fullEnglishDate = DateTimeFormatter.ofPattern("EEE, MMM d, uuuu", Locale.ENGLISH)
+private val shortTaiwanDate = DateTimeFormatter.ofPattern("M/d EEE", Locale.TAIWAN)
+private val fullTaiwanDate = DateTimeFormatter.ofPattern("uuuu/M/d EEE", Locale.TAIWAN)
 
-internal fun worldDate(time: ZonedDateTime): String =
-    "${time.monthValue}/${time.dayOfMonth} 週${"一二三四五六日"[time.dayOfWeek.value - 1]}"
-
-internal fun worldDay(time: ZonedDateTime, local: ZonedDateTime): String {
-    val days = time.toLocalDate().toEpochDay() - local.toLocalDate().toEpochDay()
-    return when (days) {
-        -2L -> "前天"
-        -1L -> "昨天"
-        0L -> ""
-        1L -> "明天"
-        2L -> "後天"
-        else -> "${if (days > 0) "+" else ""}${days} 天"
+internal fun worldDate(time: ZonedDateTime, english: Boolean = englishUi, includeYear: Boolean = false): String {
+    val format = when {
+        english -> if (includeYear) fullEnglishDate else shortEnglishDate
+        else -> if (includeYear) fullTaiwanDate else shortTaiwanDate
     }
+    return time.format(format)
 }
 
-internal fun worldDifference(time: ZonedDateTime, local: ZonedDateTime): String {
-    val delta = time.offset.totalSeconds - local.offset.totalSeconds
-    if (delta == 0) return "與本地相同"
-    val hours = abs(delta) / 3600
-    val minutes = abs(delta) % 3600 / 60
-    val seconds = abs(delta) % 60
-    return buildString {
-        append(if (delta < 0) "慢" else "快")
-        if (hours != 0) append(" $hours 小時")
-        if (minutes != 0) append(" $minutes 分")
-        if (seconds != 0) append(" $seconds 秒")
-    }
-}
+internal fun worldDay(time: ZonedDateTime, local: ZonedDateTime): Long =
+    time.toLocalDate().toEpochDay() - local.toLocalDate().toEpochDay()
+
+internal fun worldDifference(time: ZonedDateTime, local: ZonedDateTime): Int =
+    time.offset.totalSeconds - local.offset.totalSeconds
 
 internal fun worldOffset(offset: ZoneOffset): String =
     if (offset == ZoneOffset.UTC) "UTC" else "UTC${offset.id}"

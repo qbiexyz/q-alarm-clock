@@ -11,9 +11,6 @@ import android.media.AudioManager
 import androidx.core.net.toUri
 import androidx.core.content.edit
 import android.provider.Settings
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 internal const val CHANNEL = "probe"
 internal const val STOP = "xyz.qbie.qalarm.STOP"
@@ -23,6 +20,7 @@ internal const val RUN_ID = "due"
 // observation survive process death. Never recreate a ringing state from disk.
 internal object Live {
     var id = 0L
+    var sampled = false
     var route = ""
     var detail = ""
 }
@@ -43,10 +41,10 @@ internal class AlarmSession(context: Context) {
 
     fun createChannel() {
         notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL, "外放測試", NotificationManager.IMPORTANCE_HIGH).apply {
+            NotificationChannel(CHANNEL, tr(R.string.speaker_test), NotificationManager.IMPORTANCE_HIGH).apply {
                 setSound(null, null)
                 enableVibration(false)
-                description = "在鎖定畫面顯示停止響鈴按鈕"
+                description = tr(R.string.probe_channel_info)
             }
         )
     }
@@ -76,14 +74,14 @@ internal class AlarmSession(context: Context) {
         try {
             if (delayed) {
                 if (!alarms.userAlarm(id, openApp(), operation(id))) {
-                    finish("無法排程", "請檢查鬧鐘和提醒權限。")
+                    finish(tr(R.string.cannot_schedule), tr(R.string.check_exact))
                     return
                 }
             } else {
                 app.startForegroundService(command(id))
             }
         } catch (_: RuntimeException) {
-            finish("未開始", "無法啟動測試，請檢查鬧鐘權限或背景限制。")
+            finish(tr(R.string.not_started), tr(R.string.failed_test))
         }
     }
 
@@ -103,28 +101,31 @@ internal class AlarmSession(context: Context) {
     fun claim(id: Long): Boolean {
         if (id == 0L || due != id || Live.id != 0L) return false
         if (!valid(id)) {
-            finish("未啟動", "排程已逾時，請重新測試。")
+            finish(tr(R.string.test_missed), tr(R.string.test_timed_out))
             return false
         }
         if (app.clock.state.queue.isNotEmpty()) {
-            finish("已略過測試", "鬧鐘或計時器正在響鈴。")
+            finish(tr(R.string.test_skipped), tr(R.string.already_ringing))
             return false
         }
         Live.id = id
-        Live.route = "偵測中"
-        Live.detail = "最多響鈴 15 秒"
+        Live.sampled = false
+        Live.route = tr(R.string.detecting)
+        Live.detail = tr(R.string.test_max)
         prefs.edit {
             remove(RUN_ID)
-            putString("route", "測試中斷")
-            putString("detail", "上次測試未正常結束，請再試一次。")
+            putBoolean("english", englishUi)
+            putString("route", tr(R.string.test_interrupted))
+            putString("detail", tr(R.string.test_retry))
         }
         return true
     }
 
     fun finish(route: String, detail: String) {
-        val time = SimpleDateFormat("HH:mm:ss", Locale.TAIWAN).format(Date())
+        val time = java.time.LocalTime.now().format(hm)
         prefs.edit {
             remove(RUN_ID)
+            putBoolean("english", englishUi)
             putString("route", route)
             putString("detail", "$time　$detail")
         }
@@ -141,7 +142,7 @@ internal class AlarmSession(context: Context) {
         val pending = PendingIntent.getForegroundService(
             app, 0, command(id), PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
         )
-        if (pending == null) finish("已失效", "系統已移除排程，請重新測試。")
+        if (pending == null) finish(tr(R.string.test_invalid), tr(R.string.test_removed))
     }
 
     fun outputs(): List<AudioDeviceInfo> = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
@@ -154,20 +155,22 @@ internal class AlarmSession(context: Context) {
         val running = Live.id != 0L
         if (!running && due != 0L && !valid(due)) {
             stop()
-            finish("已過期", "排程已失效，請重新測試。")
+            finish(tr(R.string.test_expired), tr(R.string.test_expired_hint))
         }
         val volume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
         val issue = when {
-            volume == 0 -> "系統鬧鐘已靜音"
-            !canSchedule -> "請允許「鬧鐘和提醒」"
-            !canNotify -> "排程需要通知權限"
+            volume == 0 -> tr(R.string.alarm_muted)
+            !canSchedule -> tr(R.string.allow_alarms)
+            !canNotify -> tr(R.string.allow_notices)
             else -> ""
         }
+        val sameLanguage = prefs.getBoolean("english", false) == englishUi
+        val previous = prefs.getString("route", null)
         return TestState(
             running, secondsLeft(due, System.currentTimeMillis()),
             routes(outputs().map { it.type }),
-            if (running) Live.route else prefs.getString("route", null) ?: "尚未測試",
-            if (running) Live.detail else prefs.getString("detail", null) ?: "",
+            if (running) Live.route else previous?.let { if (sameLanguage) it else localizedRoute(it) } ?: tr(R.string.untested),
+            if (running) Live.detail else if (sameLanguage) prefs.getString("detail", null).orEmpty() else "",
             issue, volume, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), level
         )
     }

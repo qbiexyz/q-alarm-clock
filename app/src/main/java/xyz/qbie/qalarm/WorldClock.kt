@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,13 +42,31 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
+import kotlin.math.abs
 
 private val names by lazy { TimeZoneNames.getInstance(Locale.TAIWAN) }
+private val englishNames by lazy { TimeZoneNames.getInstance(Locale.US) }
 private fun zoneKey(id: String) = TimeZone.getCanonicalID(id) ?: id
 private fun localName(id: String) = names.getExemplarLocationName(zoneKey(id))
-private fun cityName(id: String) = worldCity(id, localName(id)).name
-private val catalog by lazy { worldCatalog(ZoneId.getAvailableZoneIds(), ::localName) }
+private fun englishName(id: String) = englishNames.getExemplarLocationName(zoneKey(id))
+private fun city(id: String) = worldCity(id, localName(id), englishName(id))
+private fun cityName(id: String) = city(id).name
+private val catalog by lazy { worldCatalog(ZoneId.getAvailableZoneIds(), ::englishName, ::localName) }
+
+private fun dayLabel(days: Long) = when (days) {
+    -2L -> tr(R.string.tools14_two_ago)
+    -1L -> tr(R.string.tools14_yesterday)
+    1L -> tr(R.string.tools14_tomorrow)
+    2L -> tr(R.string.tools14_two_later)
+    else -> ""
+}
+
+private fun differenceLabel(seconds: Int) = if (seconds == 0) tr(R.string.tools14_same) else
+    tr(if (seconds < 0) R.string.tools14_behind else R.string.tools14_ahead,
+        presetText(abs(seconds), short = true))
 
 @Composable
 internal fun WorldClock(cities: List<String>, onCities: (List<String>) -> Unit) {
@@ -70,8 +89,8 @@ internal fun WorldClock(cities: List<String>, onCities: (List<String>) -> Unit) 
     }
     val instant = Instant.ofEpochMilli(preview ?: minute * 60_000)
     val local = instant.atZone(zone)
-    val localCity = remember(zone) { cityName(zone.id) }
-    val selected = remember(cities) { cities.map { worldCity(it, localName(it)) } }
+    val localCity = remember(zone, englishUi) { cityName(zone.id) }
+    val selected = remember(cities) { cities.map(::city) }
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -89,15 +108,16 @@ internal fun WorldClock(cities: List<String>, onCities: (List<String>) -> Unit) 
                     Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("城市", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(tr(R.string.tools14_cities), Modifier.weight(1f), fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold)
                     FilledTonalButton(onClick = { adding = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("＋", fontSize = 19.sp)
                         Spacer(Modifier.width(5.dp))
-                        Text("新增城市", fontWeight = FontWeight.SemiBold)
+                        Text(tr(R.string.tools14_add_city), fontWeight = FontWeight.SemiBold)
                     }
                 }
                 if (selected.isEmpty()) {
-                    Text("新增城市，就能和本地時間比較。", color = colors.onSurfaceVariant)
+                    Text(tr(R.string.tools14_no_cities), color = colors.onSurfaceVariant)
                 }
             }
             itemsIndexed(selected, key = { _, city -> city.id }) { index, city ->
@@ -160,26 +180,27 @@ private fun LocalClock(
             }.padding(horizontal = 18.dp, vertical = 10.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("本地 · $city", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                Text(tr(R.string.tools14_local_time, city), Modifier.weight(1f), fontWeight = FontWeight.Medium)
                 TextButton(onClick = if (source == null) onEdit else onReset) {
-                    Text(if (source == null) "時間換算" else "回到現在")
+                    Text(tr(if (source == null) R.string.tools14_convert_time else R.string.tools14_back_now))
                 }
             }
             Text(
                 worldTime(time), color = sun,
                 style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                maxLines = 1, autoSize = TextAutoSize.StepBased(24.sp, 56.sp),
                 fontWeight = FontWeight.Medium,
             )
             Text(
-                "${time.year}/${worldDate(time)}  ·  ${worldOffset(time.offset)}" +
-                    if (isSummerTime(time)) "  夏令時間" else "",
+                "${worldDate(time, includeYear = true)}  ·  ${worldOffset(time.offset)}" +
+                    if (isSummerTime(time)) "  " + tr(R.string.tools14_dst) else "",
                 color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
             )
             if (source != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("換算基準 · $source", Modifier.weight(1f), color = sun)
-                    TextButton(onClick = onEdit) { Text("時間換算") }
+                    Text(tr(R.string.tools14_reference, source), Modifier.weight(1f), color = sun)
+                    TextButton(onClick = onEdit) { Text(tr(R.string.tools14_convert_time)) }
                 }
             }
         }
@@ -193,11 +214,11 @@ private fun CityRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val day = worldDay(time, local)
-    val largeType = LocalDensity.current.fontScale > 1.3f
+    val day = dayLabel(worldDay(time, local))
+    val largeType = LocalDensity.current.fontScale > (if (is24h) 1.3f else 1.1f)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).clickable(onClickLabel = "時間換算", onClick = onEdit)
+            Modifier.weight(1f).clickable(onClickLabel = tr(R.string.tools14_convert_time), onClick = onEdit)
                 .padding(vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -210,15 +231,19 @@ private fun CityRow(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    worldDifference(time, local) + if (isSummerTime(time)) " · 夏令時間" else "",
+                    differenceLabel(worldDifference(time, local)) +
+                        if (isSummerTime(time)) " · " + tr(R.string.tools14_dst) else "",
                     color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            if (!largeType) CityTime(time)
+            if (!largeType) {
+                Spacer(Modifier.width(8.dp))
+                CityTime(time)
+            }
         }
         Box {
             IconButton(onClick = { menu = true }, modifier = Modifier.semantics {
-                contentDescription = "${city.name}選項"
+                contentDescription = tr(R.string.tools14_options, city.name)
             }) {
                 Canvas(Modifier.size(20.dp)) {
                     for (i in -1..1) drawCircle(
@@ -227,10 +252,10 @@ private fun CityRow(
                 }
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("時間換算") }, onClick = { menu = false; onEdit() })
-                DropdownMenuItem(text = { Text("上移") }, enabled = !first, onClick = { menu = false; onMove(-1) })
-                DropdownMenuItem(text = { Text("下移") }, enabled = !last, onClick = { menu = false; onMove(1) })
-                DropdownMenuItem(text = { Text("移除", color = colors.error) }, onClick = { menu = false; onRemove() })
+                DropdownMenuItem(text = { Text(tr(R.string.tools14_convert_time)) }, onClick = { menu = false; onEdit() })
+                DropdownMenuItem(text = { Text(tr(R.string.tools14_up)) }, enabled = !first, onClick = { menu = false; onMove(-1) })
+                DropdownMenuItem(text = { Text(tr(R.string.tools14_down)) }, enabled = !last, onClick = { menu = false; onMove(1) })
+                DropdownMenuItem(text = { Text(tr(R.string.tools14_remove), color = colors.error) }, onClick = { menu = false; onRemove() })
             }
         }
     }
@@ -240,6 +265,7 @@ private fun CityRow(
 private fun CityTime(time: ZonedDateTime) {
     Text(
         worldTime(time), style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"),
+        maxLines = 1, fontSize = if (is24h) 32.sp else 25.sp,
         fontWeight = FontWeight.Medium,
     )
 }
@@ -260,25 +286,25 @@ private fun CitySearch(cities: List<String>, onDismiss: () -> Unit, onAdd: (Worl
         ) {
             Column(Modifier.padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("新增城市", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = onDismiss) { Text("取消") }
+                    Text(tr(R.string.tools14_add_city), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = onDismiss) { Text(tr(R.string.tools14_cancel)) }
                 }
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(), label = { Text("搜尋城市或時區") },
-                    placeholder = { Text("台北、London、Asia/Tokyo") },
+                    modifier = Modifier.fillMaxWidth(), label = { Text(tr(R.string.tools14_search)) },
+                    placeholder = { Text(tr(R.string.tools14_examples)) },
                 )
                 Spacer(Modifier.height(10.dp))
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list) {
                     if (choices == null) {
                         item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     } else if (results.isEmpty()) {
-                        item { Text("找不到城市，請試試其他名稱。", color = colors.onSurfaceVariant) }
+                        item { Text(tr(R.string.tools14_empty), color = colors.onSurfaceVariant) }
                     }
                     items(results, key = { it.id }) { city ->
                         val added = remember(city.id, existing) { zoneKey(city.id) in existing }
                         Row(
-                            Modifier.fillMaxWidth().clickable(enabled = !added, onClickLabel = "新增城市") {
+                            Modifier.fillMaxWidth().clickable(enabled = !added, onClickLabel = tr(R.string.tools14_add_city)) {
                                 onAdd(city)
                             }.padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -287,7 +313,7 @@ private fun CitySearch(cities: List<String>, onDismiss: () -> Unit, onAdd: (Worl
                                 Text(city.name, fontWeight = FontWeight.Medium)
                                 Text(city.id, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             }
-                            if (added) Text("已新增", color = colors.onSurfaceVariant)
+                            if (added) Text(tr(R.string.tools14_added), color = colors.onSurfaceVariant)
                             else Text("＋", color = colors.primary, fontSize = 20.sp)
                         }
                     }
@@ -314,6 +340,7 @@ private fun WorldConverter(
     var showingZones by remember { mutableStateOf(false) }
     var picker by rememberSaveable { mutableStateOf("") }
     val date = LocalDate.ofEpochDay(day)
+    val dateFormat = remember(englishUi) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(uiLocale) }
     val time = LocalTime.of(minute / 60, minute % 60)
     val options = worldInstants(date.atTime(time), zone)
     var chosen by rememberSaveable(id, day, minute) {
@@ -322,12 +349,12 @@ private fun WorldConverter(
     val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("時間換算") },
+        title = { Text(tr(R.string.tools14_convert_time)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box {
                     OutlinedButton(onClick = { showingZones = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("基準城市  ${cityName(id)}  ▾")
+                        Text(tr(R.string.tools14_from, cityName(id)))
                     }
                     DropdownMenu(expanded = showingZones, onDismissRequest = { showingZones = false }) {
                         locations.forEach { location ->
@@ -339,16 +366,16 @@ private fun WorldConverter(
                     }
                 }
                 FilledTonalButton(onClick = { picker = "date" }, modifier = Modifier.fillMaxWidth()) {
-                    Text("日期  $date")
+                    Text(tr(R.string.tools14_date, date.format(dateFormat)))
                 }
                 FilledTonalButton(onClick = { picker = "time" }, modifier = Modifier.fillMaxWidth()) {
-                    Text("時間  $time", fontSize = 18.sp)
+                    Text(tr(R.string.tools14_time, time.format(hm)), fontSize = 18.sp)
                 }
                 when (options.size) {
-                    0 -> Text("此地跳過了這個時刻，請改選其他時間。", color = colors.error)
+                    0 -> Text(tr(R.string.tools14_gap), color = colors.error)
                     1 -> Text(worldOffset(options.first().atZone(zone).offset), color = colors.onSurfaceVariant)
                     else -> {
-                        Text("這個時刻出現兩次，請選擇一次。")
+                        Text(tr(R.string.tools14_overlap))
                         options.forEachIndexed { index, moment ->
                             Row(
                                 Modifier.fillMaxWidth().clickable { chosen = index }.heightIn(min = 48.dp),
@@ -356,7 +383,7 @@ private fun WorldConverter(
                             ) {
                                 RadioButton(selected = index == chosen, onClick = null)
                                 Spacer(Modifier.width(10.dp))
-                                Text("第 ${index + 1} 次 · ${worldOffset(moment.atZone(zone).offset)}")
+                                Text(tr(R.string.tools14_occurrence, index + 1, worldOffset(moment.atZone(zone).offset)))
                             }
                         }
                     }
@@ -364,19 +391,21 @@ private fun WorldConverter(
             }
         },
         confirmButton = {
-            Button(enabled = chosen in options.indices, onClick = { onConvert(id, options[chosen]) }) { Text("換算") }
+            Button(enabled = chosen in options.indices, onClick = { onConvert(id, options[chosen]) }) {
+                Text(tr(R.string.tools14_convert))
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr(R.string.tools14_cancel)) } },
     )
     val context = LocalContext.current
     if (picker.isNotEmpty()) {
-        DisposableEffect(picker, context) {
+        DisposableEffect(picker, context, is24h) {
             val dialog = if (picker == "date") {
                 AndroidDatePicker(context, { _, y, m, d ->
                     day = LocalDate.of(y, m + 1, d).toEpochDay()
                 }, date.year, date.monthValue - 1, date.dayOfMonth)
             } else {
-                AndroidTimePicker(context, { _, h, m -> minute = h * 60 + m }, time.hour, time.minute, true)
+                AndroidTimePicker(context, { _, h, m -> minute = h * 60 + m }, time.hour, time.minute, is24h)
             }
             dialog.setOnDismissListener { picker = "" }
             dialog.show()

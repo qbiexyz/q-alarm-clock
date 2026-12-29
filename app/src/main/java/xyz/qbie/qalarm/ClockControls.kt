@@ -100,10 +100,10 @@ internal fun Editor(
             Column(Modifier.safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.widthIn(max = 580.dp).fillMaxWidth().padding(10.dp, 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(dismiss) { Icon(Icons.Rounded.Close, "取消") }
+                    IconButton(dismiss) { Icon(Icons.Rounded.Close, tr(R.string.cancel)) }
                     Text(title, Modifier.weight(1f).semantics { heading() },
                         fontWeight = FontWeight.SemiBold, fontSize = 21.sp)
-                    TextButton(save, enabled = enabled) { Text("儲存", fontSize = 17.sp) }
+                    TextButton(save, enabled = enabled) { Text(tr(R.string.save), fontSize = 17.sp) }
                 }
                 Column(Modifier.widthIn(max = 580.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 32.dp),
@@ -128,7 +128,7 @@ internal fun PickOne(title: String, options: List<String>, current: Int, close: 
                 }
             }
         }
-    }, confirmButton = { TextButton(close) { Text("取消") } })
+    }, confirmButton = { TextButton(close) { Text(tr(R.string.cancel)) } })
 }
 
 @Composable
@@ -136,13 +136,13 @@ internal fun Confirm(title: String, message: String, yes: String, close: () -> U
     AlertDialog(onDismissRequest = close, title = { Text(title) },
         text = { Text(message) }, confirmButton = {
             TextButton({ close(); accept() }) { Text(yes, color = dawn.error) }
-        }, dismissButton = { TextButton(close) { Text("取消") } })
+        }, dismissButton = { TextButton(close) { Text(tr(R.string.cancel)) } })
 }
 
 @Composable
 internal fun ToneRow(
     tone: Tone?,
-    label: String = "鈴聲",
+    label: String = tr(R.string.tone),
     inherit: String? = null,
     update: (Tone?) -> Unit,
 ) {
@@ -158,22 +158,23 @@ internal fun ToneRow(
                     resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                         ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                        ?.trim()?.take(160).orEmpty().ifBlank { "自選鈴聲" }
+                        ?.trim()?.take(160).orEmpty().ifBlank { tr(R.string.custom_sound) }
                     Tone(uri.toString(), name)
                 }.getOrNull()
             }
-            if (result == null) context.message("無法保留讀取權限，請選擇手機內的音訊檔")
+            if (result == null) context.message(tr(R.string.sound_permission))
             else update(result)
         }
     }
     val name = when {
-        tone == null -> inherit ?: Tone().name
-        !context.readableTone(tone) -> "請重新選取"
+        tone == null -> inherit ?: tr(R.string.default_chime)
+        tone.uri.isBlank() -> tr(R.string.default_chime)
+        !context.readableTone(tone) -> tr(R.string.choose_again)
         else -> tone.name
     }
     OptionRow(label, name) { show = true }
     if (show) {
-        val options = listOfNotNull(inherit, Tone().name, "從檔案選擇")
+        val options = listOfNotNull(inherit, tr(R.string.default_chime), tr(R.string.pick_sound))
         val selected = when {
             tone == null -> 0
             tone.uri.isEmpty() -> options.lastIndex - 1

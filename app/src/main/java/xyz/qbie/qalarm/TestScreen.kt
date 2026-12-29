@@ -87,16 +87,16 @@ internal fun TestScreen(
                         .padding(top = 12.dp, bottom = 24.dp),
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回") }
+                        IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr(R.string.back)) }
                         Text(
                             buildAnnotatedString {
                                 withStyle(SpanStyle(color = dawn.primary)) { append("Q") }
-                                append("晨響")
+                                append(tr(R.string.app_name).removePrefix("Q"))
                             },
                             fontSize = 21.sp, fontWeight = FontWeight.Bold,
                         )
                         Spacer(Modifier.weight(1f))
-                        Text("外放測試", fontSize = 14.sp, color = dawn.onSurfaceVariant)
+                        Text(tr(R.string.speaker_test), fontSize = 14.sp, color = dawn.onSurfaceVariant)
                     }
                     if (wide) {
                         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
@@ -129,14 +129,14 @@ private fun TestControls(
     val waiting = !state.running && state.secondsLeft >= 0
     val seconds = state.secondsLeft.coerceAtLeast(0)
     val title = when {
-        state.running -> "正在響鈴"
+        state.running -> tr(R.string.ringing)
         waiting -> "${(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}"
         else -> ""
     }
     val hint = when {
-        state.running -> "15 秒內自動停止"
-        waiting -> "可鎖屏等候"
-        else -> "測試前請先取下耳機"
+        state.running -> tr(R.string.stop_after)
+        waiting -> tr(R.string.may_lock)
+        else -> tr(R.string.remove_headphones)
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (!short || !state.running) {
@@ -166,19 +166,19 @@ private fun TestControls(
             ) {
                 ActionIcon(if (state.running) Action.Stop else Action.Cancel)
                 Text(
-                    if (state.running) "停止響鈴" else "取消排程",
+                    if (state.running) tr(R.string.stop_test) else tr(R.string.cancel_probe),
                     fontWeight = FontWeight.Bold, fontSize = if (state.running) 20.sp else 17.sp,
                 )
             }
         } else {
             Button(onClick = onNow, modifier = button, shape = shape) {
                 ActionIcon(Action.Play)
-                Text("立即測試", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(tr(R.string.test_now), fontWeight = FontWeight.Bold, fontSize = 17.sp)
             }
             Spacer(Modifier.height(10.dp))
             FilledTonalButton(onClick = onSchedule, modifier = button, shape = shape) {
                 ActionIcon(Action.Clock)
-                Text("1 分鐘後測試", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text(tr(R.string.test_later), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
         }
     }
@@ -194,15 +194,15 @@ private fun TestDetails(state: TestState, active: Boolean, onFix: () -> Unit, on
         ) {
             Text(state.issue, Modifier.weight(1f), color = dawn.error, style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = onFix) {
-                Text("開啟設定", color = dawn.error, fontWeight = FontWeight.Bold)
+                Text(tr(R.string.open_settings), color = dawn.error, fontWeight = FontWeight.Bold)
             }
         }
         Spacer(Modifier.height(16.dp))
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("測試音量", fontWeight = FontWeight.SemiBold)
+        Text(tr(R.string.test_volume), fontWeight = FontWeight.SemiBold)
         Text(
-            "系統 ${state.volume}/${state.volumeMax}",
+            tr(R.string.system_volume, state.volume, state.volumeMax),
             Modifier.weight(1f).padding(start = 12.dp),
             style = MaterialTheme.typography.bodySmall, color = dawn.onSurfaceVariant,
         )
@@ -214,15 +214,15 @@ private fun TestDetails(state: TestState, active: Boolean, onFix: () -> Unit, on
         enabled = !active,
         onValueChange = { slider.value = it; onVolume(it.roundToInt()) },
         modifier = Modifier.semantics {
-            contentDescription = "測試音量"
+            contentDescription = tr(R.string.test_volume)
             stateDescription = "${state.level}%"
         },
         colors = SliderDefaults.colors(inactiveTrackColor = dawn.outlineVariant),
     )
     Spacer(Modifier.padding(vertical = 16.dp).fillMaxWidth().height(1.dp).background(dawn.outlineVariant))
-    OutputRow("已連接", state.connected)
+    OutputRow(tr(R.string.connected), state.connected)
     Spacer(Modifier.height(14.dp))
-    OutputRow(if (state.running) "目前輸出" else "上次輸出", state.route)
+    OutputRow(if (state.running) tr(R.string.live_output) else tr(R.string.last_output), state.route)
     if (state.detail.isNotBlank() && state.secondsLeft < 0) {
         Text(
             state.detail, Modifier.padding(top = 12.dp),

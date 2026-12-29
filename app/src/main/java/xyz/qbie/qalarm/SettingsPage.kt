@@ -52,7 +52,7 @@ internal fun SettingsPage(store: ClockStore, issues: List<SystemIssue>, resolve:
                     requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
                 }.isSuccess
             }
-            context.message(if (success) "已匯出設定" else "匯出失敗，請換個位置")
+            context.message(if (success) tr(R.string.exported) else tr(R.string.export_error))
         }
     }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -66,12 +66,19 @@ internal fun SettingsPage(store: ClockStore, issues: List<SystemIssue>, resolve:
                     importSettings(bytes.decodeToString(throwOnInvalidSequence = true))
                 }.getOrNull()
             }
-            if (data == null) context.message("備份無效，已保留原設定")
+            if (data == null) context.message(tr(R.string.backup_invalid))
             else restore = data
         }
     }
+    val locales = requireNotNull(context.getSystemService(android.app.LocaleManager::class.java))
+    val languages = listOf(tr(R.string.system_default), "繁體中文", "English")
+    val selected = when (locales.applicationLocales[0]?.language) {
+        "zh" -> 1
+        "en" -> 2
+        else -> 0
+    }
     val fadeOptions = listOf(0, 10, 30, 60)
-    fun fadeTitle(value: Int) = if (value == 0) "關閉" else "$value 秒"
+    fun fadeTitle(value: Int) = if (value == 0) tr(R.string.off) else tr(R.string.seconds_count, value)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 580.dp).fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp).padding(bottom = 32.dp),
@@ -81,69 +88,73 @@ internal fun SettingsPage(store: ClockStore, issues: List<SystemIssue>, resolve:
                 warnings.forEach { item -> OptionRow(item.message, danger = true) { resolve(item) } }
             }
             Panel {
-                ToneRow(book.tone, "預設鈴聲") { tone -> store.changeBook { it.copy(tone = tone ?: Tone()) } }
+                ToneRow(book.tone, tr(R.string.default_sound)) { tone -> store.changeBook { it.copy(tone = tone ?: Tone()) } }
                 val muted = SystemIssue.VOLUME in issues
-                OptionRow("系統鬧鐘音量", if (muted) "靜音" else "$level / ${audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)}",
+                OptionRow(tr(R.string.alarm_volume), if (muted) tr(R.string.muted) else "$level / ${audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)}",
                     danger = muted) { resolve(SystemIssue.VOLUME) }
-                OptionRow("漸強", fadeTitle(book.fade)) { dialog = "fade" }
-                OptionRow("貪睡", "${book.snooze} 分鐘") { dialog = "snooze" }
+                OptionRow(tr(R.string.fade_in), fadeTitle(book.fade)) { dialog = "fade" }
+                OptionRow(tr(R.string.snooze), tr(R.string.minutes_count, book.snooze)) { dialog = "snooze" }
             }
             Panel {
-                OptionRow("外放測試", icon = Icons.AutoMirrored.Rounded.VolumeUp) {
+                OptionRow(tr(R.string.language), languages[selected], Icons.Rounded.Language) { dialog = "language" }
+                OptionRow(tr(R.string.speaker_test), icon = Icons.AutoMirrored.Rounded.VolumeUp) {
                     context.startActivity(Intent(context, ProbeActivity::class.java))
                 }
-                OptionRow("天氣與小工具", icon = Icons.Rounded.WbSunny, onClick = weatherSettings)
-                OptionRow("加入時鐘桌面小工具", "4 × 2", Icons.Rounded.Widgets) {
+                OptionRow(tr(R.string.weather_widget), icon = Icons.Rounded.WbSunny, onClick = weatherSettings)
+                OptionRow(tr(R.string.add_widget), "4 × 2", Icons.Rounded.Widgets) {
                     val widgets = AppWidgetManager.getInstance(context)
                     val sent = runCatching {
                         widgets.isRequestPinAppWidgetSupported && widgets.requestPinAppWidget(
                             ComponentName(context, MorningWidget::class.java), null, null)
                     }.getOrDefault(false)
-                    if (!sent) context.message("請長按桌面，從小工具選擇 Q晨響")
+                    if (!sent) context.message(tr(R.string.pin_manually))
                 }
             }
             Panel {
-                OptionRow("匯出設定", icon = Icons.Rounded.FileUpload) { export.launch("Q-Alarm.json") }
-                OptionRow("匯入設定", icon = Icons.Rounded.FileDownload) {
+                OptionRow(tr(R.string.export_settings), icon = Icons.Rounded.FileUpload) { export.launch("Q-Alarm.json") }
+                OptionRow(tr(R.string.import_settings), icon = Icons.Rounded.FileDownload) {
                     load.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
                 }
-                OptionRow("上班日日曆", "2025–2027", Icons.Rounded.Event) { dialog = "calendar" }
+                OptionRow(tr(R.string.work_calendar), "2025–2027", Icons.Rounded.Event) { dialog = "calendar" }
             }
-            Text("Q晨響  1.2.0", Modifier.align(Alignment.CenterHorizontally),
+            Text(tr(R.string.app_name) + "  " + BuildConfig.VERSION_NAME, Modifier.align(Alignment.CenterHorizontally),
                 color = dawn.onSurfaceVariant, fontSize = 13.sp)
         }
     }
     val close = { dialog = "" }
     when (dialog) {
-        "fade" -> PickOne("漸強", fadeOptions.map { fadeTitle(it) }, fadeOptions.indexOf(book.fade), close) { i ->
+        "language" -> PickOne(tr(R.string.language), languages, selected, close) { index ->
+            locales.applicationLocales = android.os.LocaleList.forLanguageTags(listOf("", "zh-TW", "en")[index])
+        }
+        "fade" -> PickOne(tr(R.string.fade_in), fadeOptions.map { fadeTitle(it) }, fadeOptions.indexOf(book.fade), close) { i ->
             store.changeBook { it.copy(fade = fadeOptions[i]) }
         }
         "snooze" -> {
             var input by rememberSaveable { mutableStateOf(book.snooze.toString()) }
             val amount = input.toIntOrNull() ?: 0
-            AlertDialog(onDismissRequest = close, title = { Text("貪睡時間") },
+            AlertDialog(onDismissRequest = close, title = { Text(tr(R.string.snooze_duration)) },
                 text = {
                     OutlinedTextField(input, { if (it.length <= 2 && it.all(Char::isDigit)) input = it },
-                        label = { Text("分鐘（1–60）") }, singleLine = true,
+                        label = { Text(tr(R.string.snooze_minutes)) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }, confirmButton = {
                     TextButton({
                         store.changeBook { it.copy(snooze = amount) }
                         close()
-                    }, enabled = amount in 1..60) { Text("儲存") }
-                }, dismissButton = { TextButton(close) { Text("取消") } })
+                    }, enabled = amount in 1..60) { Text(tr(R.string.save)) }
+                }, dismissButton = { TextButton(close) { Text(tr(R.string.cancel)) } })
         }
-        "calendar" -> AlertDialog(onDismissRequest = close, title = { Text("台灣上班日") },
-            text = { Text(TaiwanCalendar.attribution + "\n\n其他年份暫依週一至週五。") },
-            confirmButton = { TextButton(close) { Text("知道了") } })
+        "calendar" -> AlertDialog(onDismissRequest = close, title = { Text(tr(R.string.taiwan_workdays)) },
+            text = { Text(TaiwanCalendar.attribution + "\n\n" + tr(R.string.calendar_other_years)) },
+            confirmButton = { TextButton(close) { Text(tr(R.string.got_it)) } })
     }
     restore?.let { incoming ->
-        Confirm("取代目前設定？",
-            "匯入 ${incoming.groups.size} 個群組、${incoming.alarms.size} 個鬧鐘，並清除貪睡。鈴聲檔案需另行保留。", "匯入",
+        Confirm(tr(R.string.replace_title),
+            tr(R.string.replace_message, incoming.groups.size, incoming.alarms.size), tr(R.string.import_action),
             { restore = null }) {
             store.changeBook(store.state.book.alarms.map { it.id }.toSet()) { incoming }
             requireNotices()
-            context.message("已匯入設定")
+            context.message(tr(R.string.imported))
         }
     }
 }

@@ -104,7 +104,7 @@ internal class AlarmSound(
         val old = media
         media = null
         old?.release()
-        if (missing) app.clock.warn("自選鈴聲無法讀取，已改用晨響提示音")
+        if (missing) app.clock.warn("tone_fallback")
         runCatching {
             val samples = pulse()
             val player = AudioTrack.Builder().setAudioAttributes(attributes)
@@ -116,7 +116,7 @@ internal class AlarmSound(
             check(player.write(samples, 0, samples.size) == samples.size)
             check(player.setLoopPoints(0, samples.size, -1) == AudioTrack.SUCCESS)
             begin(player) { player.play() }
-        }.onFailure { app.clock.warn("播放失敗，請檢查音訊輸出") }
+        }.onFailure { app.clock.warn("playback_error") }
     }
 
     private fun selectSpeaker(player: AudioRouting) {
@@ -157,7 +157,7 @@ internal class AlarmSound(
         val now = SystemClock.elapsedRealtime()
         runCatching { gain(now) }
         if (signal.timer) {
-            app.clock.output = "跟隨系統輸出"
+            app.clock.output = tr(R.string.system_output)
             return
         }
         val types = runCatching {
@@ -168,7 +168,7 @@ internal class AlarmSound(
         when (checkRoute.observe(now, types)) {
             ActionStep.RETRY -> selectSpeaker(player)
             ActionStep.DEFAULT -> runCatching { player.setPreferredDevice(null) }
-            ActionStep.WARN -> app.clock.warn("上次響鈴未確認手機外放，請執行外放測試")
+            ActionStep.WARN -> app.clock.warn("speaker_warning")
             ActionStep.OBSERVE -> Unit
         }
     }

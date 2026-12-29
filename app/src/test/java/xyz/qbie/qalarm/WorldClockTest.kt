@@ -32,6 +32,31 @@ class WorldClockTest {
         assertEquals(ids + "Asia/Shanghai", addWorldCity(ids, "Asia/Shanghai", ::key))
     }
 
+    @Test fun bothNamesStaySearchableIndependentlyOfTheDisplayLanguage() {
+        val catalog = worldCatalog(setOf("Asia/Taipei", "America/St_Johns", "Asia/Tokyo"),
+            englishName = { if (it == "America/St_Johns") "St. John’s" else null },
+            localize = { if (it == "America/St_Johns") "聖約翰斯" else null })
+        val city = catalog.single { it.matches("聖約翰斯") }
+        assertTrue(city.matches("St Johns"))
+        assertEquals("St. John’s", city.english)
+        assertEquals("聖約翰斯", city.chinese)
+        assertEquals("Tokyo", catalog.single { it.matches("東京") }.english)
+        assertEquals("台北", catalog.single { it.matches("TAIPEI") }.chinese)
+    }
+
+    @Test fun hourCycleAndLocalizedDateDoNotAffectConversion() {
+        val time = Instant.parse("2026-01-01T00:00:00Z").atZone(ZoneOffset.UTC)
+        val twelve = timeFormat(full = false, english = true)
+        val twentyFour = timeFormat(full = true, english = true)
+        assertEquals("12:00 AM", worldTime(time, twelve))
+        assertEquals("12:00 PM", worldTime(time.plusHours(12), twelve))
+        assertEquals("00:00", worldTime(time, twentyFour))
+        assertEquals("下午 1:00", worldTime(time.plusHours(13), timeFormat(full = false, english = false)))
+        assertEquals("Thu, Jan 1", worldDate(time, english = true))
+        assertEquals("Thu, Jan 1, 2026", worldDate(time, english = true, includeYear = true))
+        assertEquals("2026/1/1 週四", worldDate(time, english = false, includeYear = true))
+    }
+
     @Test fun reorderHonorsBoundariesAndOriginalList() {
         val cities = listOf("Europe/London", "Asia/Taipei", "Asia/Tokyo")
         val moved = moveWorldCity(cities, 0, 1)
@@ -50,14 +75,14 @@ class WorldClockTest {
         val newfoundland = instant.atZone(ZoneId.of("America/St_Johns"))
         assertEquals("05:45", worldTime(nepal))
         assertEquals("UTC+05:45", worldOffset(nepal.offset))
-        assertEquals("慢 2 小時 15 分", worldDifference(nepal, local))
-        assertEquals("", worldDay(nepal, local))
+        assertEquals(-(2 * 3600 + 15 * 60), worldDifference(nepal, local))
+        assertEquals(0L, worldDay(nepal, local))
         assertEquals("20:30", worldTime(newfoundland))
         assertEquals("UTC-03:30", worldOffset(newfoundland.offset))
-        assertEquals("慢 11 小時 30 分", worldDifference(newfoundland, local))
+        assertEquals(-(11 * 3600 + 30 * 60), worldDifference(newfoundland, local))
         assertEquals("12/31 週三", worldDate(newfoundland))
-        assertEquals("昨天", worldDay(newfoundland, local))
-        assertEquals("明天", worldDay(local, newfoundland))
+        assertEquals(-1L, worldDay(newfoundland, local))
+        assertEquals(1L, worldDay(local, newfoundland))
         assertEquals("UTC", worldOffset(ZoneOffset.UTC))
     }
 
@@ -65,9 +90,9 @@ class WorldClockTest {
         val instant = Instant.parse("2026-12-31T10:30:00Z")
         val west = instant.atZone(ZoneId.of("Pacific/Pago_Pago"))
         val east = instant.atZone(ZoneId.of("Pacific/Kiritimati"))
-        assertEquals("快 25 小時", worldDifference(east, west))
-        assertEquals("後天", worldDay(east, west))
-        assertEquals("前天", worldDay(west, east))
+        assertEquals(25 * 3600, worldDifference(east, west))
+        assertEquals(2L, worldDay(east, west))
+        assertEquals(-2L, worldDay(west, east))
     }
 
     @Test fun dstGapIsRejectedAndBothOverlapChoicesArePreserved() {

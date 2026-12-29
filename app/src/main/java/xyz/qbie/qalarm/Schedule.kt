@@ -1,7 +1,6 @@
 package xyz.qbie.qalarm
 
 import java.time.*
-import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlinx.serialization.Serializable
 
@@ -10,7 +9,6 @@ internal const val ALL_DAYS = 127
 internal const val MON_FRI = 31
 internal const val MINUTE = 60_000L
 internal const val ALARM_LIMIT = 256
-internal val hm: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 internal fun Long.atZoneOf(zone: ZoneId = ZoneId.systemDefault()): ZonedDateTime =
     Instant.ofEpochMilli(this).atZone(zone)
 internal fun clockText(minute: Int): String = LocalTime.of(minute / 60, minute % 60).format(hm)
@@ -97,7 +95,7 @@ internal data class Signal(
 
 private fun Book.signal(a: Alarm, slot: Slot, key: String) = Signal(
     key = key, at = slot.at, alarm = a.id, group = a.group, groupDay = slot.day - a.carry,
-    title = a.name.ifBlank { group(a.group)?.name ?: "鬧鐘" }, note = a.note,
+    title = a.name.ifBlank { group(a.group)?.name.orEmpty() }, note = a.note,
     tone = toneFor(a), vibrate = a.vibrate,
 )
 
@@ -298,13 +296,13 @@ internal fun ClockData.collectDue(wall: Long, elapsed: Long, zone: ZoneId = Zone
     }
     ready += naps.filter { it.at <= wall }
     val expired = timers.filter { it.end in 1..elapsed }
-    ready += expired.map { Signal(at = wall - (elapsed - it.end), title = it.label.ifBlank { "計時器" }, timer = true) }
+    ready += expired.map { Signal(at = wall - (elapsed - it.end), title = it.label, timer = true) }
     if (due.isEmpty() && ready.isEmpty()) return this
     val current = ready.filter { wall - it.at < 10 * MINUTE }.sortedBy { it.at }
     val result = copy(book = book.copy(alarms = revised), naps = naps.filter { it.at > wall },
         // An outstanding system-routed timer must never delay a speaker alarm.
         queue = (queue + current).sortedBy { it.timer }, timers = timers - expired.toSet(),
-        warning = if (current.size == ready.size) warning else "有逾時未響的提醒，請檢查排程")
+        warning = if (current.size == ready.size) warning else "missed_alarm")
     return if (due.isEmpty()) result else result.plan(wall, zone)
 }
 
@@ -314,7 +312,7 @@ internal fun ClockData.freshQueue(wall: Long, cold: Boolean): ClockData {
     if (!cold || queue.isEmpty()) return this
     val fresh = queue.filter { wall - it.at in 0 until 10 * MINUTE }
     return if (fresh.size == queue.size) this else
-        copy(queue = fresh, warning = "有逾時未處理的提醒，請檢查排程")
+        copy(queue = fresh, warning = "expired_alarm")
 }
 
 // A wall-clock correction across an alarm should still deliver it. A zone

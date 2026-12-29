@@ -8,14 +8,20 @@ android {
     namespace = "xyz.qbie.qalarm"
     compileSdk = 37
     compileSdkMinor = 2
+    // Keep only the two supported locales, available offline on every install.
+    androidResources { localeFilters += setOf("en", "zh-rTW") }
+    bundle { language { enableSplit = false } }
     defaultConfig {
         applicationId = "xyz.qbie.qalarm"
         minSdk = 33
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.3.0"
+        versionCode = 6
+        versionName = "1.4.0"
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     buildTypes {
         release {
             isMinifyEnabled = true

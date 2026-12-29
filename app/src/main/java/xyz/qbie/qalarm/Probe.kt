@@ -13,7 +13,7 @@ internal data class TestState(
     val running: Boolean = false,
     val secondsLeft: Int = -1,
     val connected: String = "",
-    val route: String = "尚未測試",
+    val route: String = "",
     val detail: String = "",
     val issue: String = "",
     val volume: Int = 0,
@@ -29,21 +29,37 @@ internal fun withinWindow(due: Long, now: Long): Boolean =
 
 internal fun speaker(type: Int) = type == TYPE_BUILTIN_SPEAKER || type == TYPE_BUILTIN_SPEAKER_SAFE
 
-internal fun label(type: Int): String = when (type) {
-    TYPE_BUILTIN_SPEAKER, TYPE_BUILTIN_SPEAKER_SAFE -> "手機喇叭"
-    TYPE_BUILTIN_EARPIECE -> "聽筒"
-    TYPE_BLUETOOTH_A2DP, TYPE_BLUETOOTH_SCO -> "藍牙音訊"
-    TYPE_BLE_HEADSET, TYPE_BLE_SPEAKER, TYPE_BLE_BROADCAST,
-    TYPE_BLE_CENTRAL, TYPE_BLE_CENTRAL_BROADCAST -> "藍牙 LE 音訊"
-    TYPE_HEARING_AID, TYPE_BLE_HEARING_AID -> "助聽裝置"
-    TYPE_WIRED_HEADSET, TYPE_WIRED_HEADPHONES -> "有線耳機"
-    TYPE_USB_HEADSET, TYPE_USB_DEVICE, TYPE_USB_ACCESSORY -> "USB 音訊"
-    TYPE_HDMI, TYPE_HDMI_ARC, TYPE_HDMI_EARC -> "HDMI"
-    else -> "其他輸出 ($type)"
+private enum class Output(val zh: String, val en: String) {
+    SPEAKER("手機喇叭", "Phone speaker"), EARPIECE("聽筒", "Earpiece"),
+    BT("藍牙音訊", "Bluetooth audio"), LE("藍牙 LE 音訊", "Bluetooth LE audio"),
+    HEARING("助聽裝置", "Hearing device"), WIRED("有線耳機", "Wired headphones"),
+    USB("USB 音訊", "USB audio"), HDMI("HDMI", "HDMI"), NONE("未取得輸出", "No output detected");
+
+    fun name(enUi: Boolean): String = if (enUi) en else zh
 }
 
-internal fun routes(types: List<Int>) =
-    types.map(::label).distinct().joinToString("、").ifEmpty { "未取得輸出" }
+private fun output(type: Int): Output? = when (type) {
+    TYPE_BUILTIN_SPEAKER, TYPE_BUILTIN_SPEAKER_SAFE -> Output.SPEAKER
+    TYPE_BUILTIN_EARPIECE -> Output.EARPIECE
+    TYPE_BLUETOOTH_A2DP, TYPE_BLUETOOTH_SCO -> Output.BT
+    TYPE_BLE_HEADSET, TYPE_BLE_SPEAKER, TYPE_BLE_BROADCAST,
+    TYPE_BLE_CENTRAL, TYPE_BLE_CENTRAL_BROADCAST -> Output.LE
+    TYPE_HEARING_AID, TYPE_BLE_HEARING_AID -> Output.HEARING
+    TYPE_WIRED_HEADSET, TYPE_WIRED_HEADPHONES -> Output.WIRED
+    TYPE_USB_HEADSET, TYPE_USB_DEVICE, TYPE_USB_ACCESSORY -> Output.USB
+    TYPE_HDMI, TYPE_HDMI_ARC, TYPE_HDMI_EARC -> Output.HDMI
+    else -> null
+}
+
+internal fun routes(types: List<Int>, en: Boolean = englishUi): String =
+    types.map { output(it)?.name(en) ?: if (en) "Other output ($it)" else "其他輸出 ($it)" }
+        .distinct().joinToString(if (en) ", " else "、").ifEmpty { Output.NONE.name(en) }
+
+// Only probe-generated output descriptions are localized. Never rewrite user labels.
+internal fun localizedRoute(previous: String): String =
+    previous.split("、", ", ").mapNotNull { old ->
+        Output.entries.firstOrNull { old == it.zh || old == it.en }?.name(englishUi)
+    }.joinToString(if (englishUi) ", " else "、").ifEmpty { tr(R.string.test_retry) }
 
 internal enum class ActionStep { OBSERVE, RETRY, DEFAULT, WARN }
 
