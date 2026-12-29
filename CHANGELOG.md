@@ -2,6 +2,18 @@
 
 [English overview](README.md) · [繁體中文介紹](README.zh-TW.md) · [All releases / 歷次版本](https://github.com/qbiexyz/q-alarm-clock/releases)
 
+## [v1.5.0](https://github.com/qbiexyz/q-alarm-clock/releases/tag/v1.5.0)
+
+- Edit the fixed time or just the next occurrence from the home card. Preview earlier backups, optional shifts and conflicts. Off alarms stay off. Long-press a row to skip, duplicate or delete, with undo for recent changes.
+- Check what dismissing will skip before pressing a volume key or sliding. Group summaries show active counts and remember collapsed groups. Use **I’m awake** for the current batch, check the next seven days or take a quick nap.
+- Preview the resolved sound for five seconds at system alarm volume. Alarms still prefer the phone speaker. Timer notifications gain pause, resume and +1 minute controls.
+- Choose a subtle, standard or bold sunrise on the transparent clock. The forecast clarifies the daily peak rain chance, and the widget flags stale data.
+
+- 點首頁大時間，可改固定時間或只改下次。先預覽可能提早響的備用鬧鐘，再決定是否一起調整。關閉中的鬧鐘預設保持關閉。長按可略過、複製或刪除，近期操作可復原。
+- 滑動或按音量鍵停止前，畫面會列出將略過的備用鬧鐘。群組顯示啟用數並記住收合狀態。用「我已起床」略過這一批，或從選單查看未來七天、設定快速午睡。
+- 依照系統鬧鐘音量試聽五秒，包含群組或預設鈴聲。鬧鐘保留手機喇叭優先外放。計時器通知可暫停、繼續或加一分鐘。
+- 透明小工具的日出圖標有淡、標準、深三段。天氣標示每日最高降雨機率，桌面小工具也會提醒資料過期。
+
 ## [v1.4.0](https://github.com/qbiexyz/q-alarm-clock/releases/tag/v1.4.0)
 
 - Q Dawn and Q晨響 share one APK. Choose English or Traditional Chinese, or follow the system. Times follow the phone’s 12/24-hour preference.

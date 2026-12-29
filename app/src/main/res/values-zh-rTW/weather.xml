@@ -38,7 +38,12 @@
     <string name="weather14_rise">日出</string>
     <string name="weather14_set">日落</string>
     <string name="weather14_feels">體感 %1$s</string>
-    <string name="weather14_rain">降雨 %1$s</string>
+    <string name="weather14_rain">今日最高降雨機率 %1$d%%</string>
+    <string name="weather15_cached">上次資料 · %1$s</string>
+    <string name="weather15_no_today">尚無今日預報</string>
+    <string name="weather15_no_forecast">暫無預報</string>
+    <string name="weather15_retry">更新失敗</string>
+    <string name="weather15_retry_short">重試</string>
     <string name="weather14_license">CC BY 4.0 · 溫度取整</string>
     <string name="weather14_unit">溫度單位</string>
     <string name="weather14_celsius">攝氏（°C）</string>

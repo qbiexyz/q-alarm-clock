@@ -1,4 +1,6 @@
 <resources>
+    <string name="tools15_open_alarm">開啟響鈴畫面</string>
+    <string name="tools15_paused_time">已暫停 · %1$s</string>
     <string name="tools14_lap">分圈</string>
     <string name="tools14_reset">重設</string>
     <string name="tools14_pause">暫停</string>

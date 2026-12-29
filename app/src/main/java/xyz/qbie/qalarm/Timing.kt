@@ -39,6 +39,11 @@ internal data class TimerItem(
     val duration: Long,
     val end: Long,
     val remaining: Long,
+    // An action belongs to one rendered state. Two quick taps on the same
+    // notification must not toggle back or extend twice.
+    val revision: Long = 0,
+    // A reset timer is idle. Already-saved 1.4 timers need no migration.
+    val idle: Boolean = end == 0L && remaining == duration,
 ) {
     fun leftAt(now: Long): Long =
         (if (end > 0) end - now else remaining).coerceAtLeast(0)
@@ -47,17 +52,20 @@ internal data class TimerItem(
     fun toggle(now: Long): TimerItem {
         val left = leftAt(now)
         if (left == 0L) return this
-        return copy(end = if (end > 0) 0L else now + left, remaining = left)
+        return copy(end = if (end > 0) 0L else now + left, remaining = left,
+            revision = revision + 1, idle = false)
     }
 
     fun addMinute(now: Long): TimerItem {
         val left = leftAt(now)
         if (left !in 1L..(MAX_TIMER_MS - 60_000L)) return this
-        return copy(end = if (end > 0) end + 60_000L else 0, remaining = left + 60_000L)
+        return copy(end = if (end > 0) end + 60_000L else 0, remaining = left + 60_000L,
+            revision = revision + 1)
     }
 
     fun reset(now: Long): TimerItem =
-        if (leftAt(now) == 0L) this else copy(end = 0, remaining = duration)
+        if (leftAt(now) == 0L || (idle && remaining == duration)) this
+        else copy(end = 0, remaining = duration, revision = revision + 1, idle = true)
 
     companion object {
         fun start(label: String, seconds: Int, now: Long): TimerItem {
@@ -71,6 +79,44 @@ internal data class TimerItem(
             )
         }
     }
+}
+
+internal enum class TimerAction { PAUSE, RESUME, ADD_MINUTE }
+
+// These commands never create a timer or mutate the alarm/ringing queue.
+// The exact deadline is checked again in ClockStore just before committing.
+internal data class TimerCommand(
+    val id: String, val revision: Long, val boot: Int, val action: TimerAction,
+) {
+    fun applyTo(timers: List<TimerItem>, currentBoot: Int, now: Long, canSchedule: Boolean): List<TimerItem> {
+        if (boot != currentBoot) return timers
+        val target = timers.find { it.id == id } ?: return timers
+        if (target.revision != revision || target.idle) return timers
+        val running = target.end > 0
+        val updated = when (action) {
+            TimerAction.PAUSE -> if (running) target.toggle(now) else target
+            TimerAction.RESUME -> if (!running && canSchedule) target.toggle(now) else target
+            TimerAction.ADD_MINUTE -> if (!running || canSchedule) target.addMinute(now) else target
+        }
+        if (updated == target) return timers
+        return timers.map { if (it.id == id) updated else it }
+    }
+}
+
+// An older Compose callback may arrive after a notification action, or an
+// expiration may win the race. Only change timers that still match that caller's
+// snapshot, including for deletion. Newly started timers stay at the front.
+internal fun mergeTimers(
+    current: List<TimerItem>, original: List<TimerItem>, revised: List<TimerItem>,
+): List<TimerItem> {
+    if (current == original) return revised
+    val before = original.associateBy { it.id }
+    val after = revised.associateBy { it.id }
+    val retained = current.mapNotNull { timer ->
+        if (before[timer.id] == timer) after[timer.id] else timer
+    }
+    val added = revised.filter { item -> item.id !in before && current.none { it.id == item.id } }
+    return added.take((MAX_TIMERS - retained.size).coerceAtLeast(0)) + retained
 }
 
 internal fun inputSeconds(hours: String, minutes: String, seconds: String): Int? {

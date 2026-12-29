@@ -28,8 +28,13 @@ internal fun Alarm.withTime(value: Int, now: ZonedDateTime): Alarm =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AlarmDial(alarm: Alarm, group: Group?, skipped: List<Slot>, dismiss: () -> Unit,
-    fixedDate: Boolean = false, confirm: (Int) -> Unit) {
+    fixedDate: Boolean = false, quick: Boolean = false, slot: Slot? = null,
+    confirm: (Int, Boolean) -> Unit) {
     // Keep the interpretation of an unfinished entry even if preferences change.
+    val canEnable = quick && !alarm.enabled && group?.enabled != false
+    val canMove = quick && alarm.enabled && slot != null && alarm.days != 0
+    var alternate by rememberSaveable(alarm.id, canEnable, canMove) { mutableStateOf(false) }
+    val once = alternate && canMove
     val format24 = rememberSaveable { is24h }
     val dial = rememberTimePickerState(alarm.minute / 60, alarm.minute % 60, is24Hour = format24)
     var pm by rememberSaveable { mutableStateOf(alarm.minute >= 720) }
@@ -48,24 +53,33 @@ internal fun AlarmDial(alarm: Alarm, group: Group?, skipped: List<Slot>, dismiss
     val value = h * 60 + m
     val valid = h in 0..23 && m in 0..59
     val wall = now.toInstant().toEpochMilli()
-    val at = remember(value, valid, now, alarm, group, skipped) {
+    val at = remember(value, valid, now, alarm, group, skipped, slot, alternate) {
         if (!valid) null else {
-            val draft = if (fixedDate) alarm.copy(minute = value) else alarm.withTime(value, now)
+            val draft = when {
+                fixedDate -> alarm.copy(minute = value)
+                once -> alarm.moveOnce(slot, value, now) ?: return@remember null
+                canEnable && alternate -> alarm.withTime(value, now).rearmed(now)
+                else -> alarm.withTime(value, now)
+            }
             nextSlot(draft.copy(enabled = true), group?.copy(enabled = true), wall, now.zone,
-                skipped = skipped)?.at
+                skipped = skipped)?.takeIf { !once || it.day == slot.day }?.at
         }
     }
     val hint = when {
         !valid -> tr(if (format24) R.string.invalid_time else R.string.invalid_half_day)
+        once && at == null -> tr(R.string.q15_due)
+        group?.enabled == false -> tr(R.string.group_off)
         at == null && (!alarm.enabled || group?.enabled == false) -> tr(R.string.alarm_off)
         at == null -> tr(R.string.no_next)
-        !alarm.enabled || group?.enabled == false -> tr(R.string.off_preview, whenText(at))
+        !alarm.enabled && !alternate -> tr(R.string.off_preview, whenText(at))
+        quick -> whenText(at) + " · " + remainingText(at, wall)
         else -> remainingText(at, wall)
     }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BoxWithConstraints(Modifier.padding(horizontal = 8.dp)) {
             val wide = maxWidth >= 560.dp && maxHeight < 480.dp
-            val hintColor = if (valid) dawn.onSurfaceVariant else dawn.error
+            val allowed = valid && (!once || at != null)
+            val hintColor = if (allowed) dawn.onSurfaceVariant else dawn.error
             Surface(Modifier.widthIn(max = if (wide) 600.dp else 360.dp).fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp), color = dawn.surface) {
                 Column(Modifier.imePadding().padding(horizontal = 12.dp, vertical = if (wide) 2.dp else 10.dp),
@@ -87,7 +101,8 @@ internal fun AlarmDial(alarm: Alarm, group: Group?, skipped: List<Slot>, dismiss
                         } else TimePicker(state = dial, layoutType = if (wide) TimePickerLayoutType.Horizontal
                             else TimePickerLayoutType.Vertical)
                     }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
+                        itemVerticalAlignment = Alignment.CenterVertically) {
                         IconButton({
                             if (typing) {
                                 if (valid) {
@@ -104,10 +119,18 @@ internal fun AlarmDial(alarm: Alarm, group: Group?, skipped: List<Slot>, dismiss
                             if (typing) Icon(Icons.Rounded.Schedule, tr(R.string.dial_input))
                             else Icon(Icons.Rounded.Keyboard, tr(R.string.key_input))
                         }
-                        if (wide) Text(hint, Modifier.weight(1f), fontSize = 14.sp, color = hintColor)
+                        if (canMove || canEnable) {
+                            FilterChip(alternate, { alternate = !alternate }, {
+                                Text(tr(if (canMove) R.string.q15_once else R.string.q15_enable_short), fontSize = 13.sp)
+                            })
+                        }
+                        if (wide) Text(hint, Modifier.weight(1f).padding(horizontal = 10.dp),
+                            fontSize = 14.sp, color = hintColor)
                         else Spacer(Modifier.weight(1f))
                         TextButton(dismiss) { Text(tr(R.string.cancel)) }
-                        Button({ confirm(value) }, enabled = valid) { Text(tr(R.string.ok)) }
+                        Button({ confirm(value, alternate) }, enabled = allowed, contentPadding = PaddingValues(horizontal = 16.dp)) {
+                            Text(tr(if (quick) R.string.save else R.string.ok))
+                        }
                     }
                 }
             }

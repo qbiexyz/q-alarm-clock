@@ -8,6 +8,15 @@ import org.junit.Test
 import org.w3c.dom.Element
 
 class LanguageTest {
+    @Test fun localeSelectionCanLeadApplicationResourcesAfterUpgrade() {
+        assertTrue(staleLanguage("en", currentEnglish = false))
+        assertTrue(staleLanguage("zh", currentEnglish = true))
+        assertFalse(staleLanguage("en", currentEnglish = true))
+        assertFalse(staleLanguage("zh", currentEnglish = false))
+        assertFalse(staleLanguage(null, currentEnglish = false))
+        assertFalse(staleLanguage("ja", currentEnglish = true))
+    }
+
     @Test fun inputRoundTripsAllTimesIncludingNoonAndMidnight() {
         for (full in listOf(true, false)) for (minute in 0 until 1440) {
             val hour = minute / 60

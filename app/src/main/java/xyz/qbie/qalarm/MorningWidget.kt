@@ -49,6 +49,22 @@ internal class WidgetSize(val width: Int, val height: Int) {
     val bodyHeight = minOf(height, (width * 0.74f).toInt().coerceIn(140, 240))
 }
 
+internal enum class WidgetForecast { CURRENT, UPDATING, FAILED, STALE, NO_TODAY, EMPTY }
+
+// The small weather row cannot show both an old reading and an explanation.
+// A successful, same-day reading is the only state that exposes measurements.
+internal fun widgetForecast(data: Forecast?, now: Long, loading: Boolean, failed: Boolean): WidgetForecast {
+    val hasToday = data?.today(now) != null
+    return when {
+        hasToday && !failed && !data.stale(now) -> WidgetForecast.CURRENT
+        loading -> WidgetForecast.UPDATING
+        failed -> WidgetForecast.FAILED
+        data == null -> WidgetForecast.EMPTY
+        !hasToday -> WidgetForecast.NO_TODAY
+        else -> WidgetForecast.STALE
+    }
+}
+
 class MorningWidget : AppWidgetProvider() {
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
         render(context, context.clock.state, intArrayOf(id), options)
@@ -93,7 +109,9 @@ class MorningWidget : AppWidgetProvider() {
         private fun layout(context: Context, data: ClockData, size: WidgetSize): RemoteViews {
             val weather = if (context.unlocked()) context.weather else null
             val now = Instant.now().epochSecond
-            val forecast = weather?.forecast?.takeIf { it.today(now) != null }
+            val cached = weather?.forecast
+            val status = widgetForecast(cached, now, weather?.loading == true, weather?.failed == true)
+            val forecast = cached?.takeIf { status == WidgetForecast.CURRENT }
             val rain = forecast?.today(now)?.rain?.takeIf { size.rain }
             val sky = forecast?.let { sky(it.code, it.daylight) }
             val next = data.nextAlarm()?.takeIf { weather?.showAlarm == true && size.alarm }?.let {
@@ -101,14 +119,23 @@ class MorningWidget : AppWidgetProvider() {
                 "${whenText(it.at)} · $name"
             }
             val label = when {
-                forecast != null && forecast.stale(now) && !size.place -> tr(R.string.stale)
-                forecast != null && forecast.stale(now) -> tr(R.string.updated_at, forecast.updatedAt())
-                forecast != null -> weather.widgetPlace(forecast)
-                !size.place -> if (weather?.selected.isNullOrEmpty()) tr(R.string.set_up) else tr(R.string.refresh)
                 weather == null -> tr(R.string.unlock_weather)
-                weather.selected.isBlank() -> context.getString(R.string.widget_weather)
-                weather.loading -> tr(R.string.updating)
-                else -> tr(R.string.tap_refresh)
+                weather.selected.isBlank() -> tr(if (size.place) R.string.widget_weather else R.string.set_up)
+                forecast != null -> weather.widgetPlace(forecast)
+                status == WidgetForecast.UPDATING -> tr(R.string.updating)
+                status == WidgetForecast.FAILED -> when {
+                    size.width >= 260 -> tr(R.string.weather15_retry) + " · " + tr(R.string.tap_refresh)
+                    size.width >= 130 -> tr(R.string.weather15_retry)
+                    else -> tr(R.string.weather15_retry_short)
+                }
+                status == WidgetForecast.NO_TODAY -> when {
+                    size.place -> tr(R.string.weather15_no_today)
+                    size.width >= 130 -> tr(R.string.weather15_no_forecast)
+                    else -> tr(R.string.refresh)
+                }
+                status == WidgetForecast.STALE && cached != null -> if (size.place)
+                    tr(R.string.stale) + " · " + tr(R.string.updated_at, cached.updatedAt()) else tr(R.string.stale)
+                else -> tr(if (size.place) R.string.tap_refresh else R.string.refresh)
             }
             val views = RemoteViews(context.packageName, R.layout.morning_widget)
             // Let TextClock handle noon, midnight and minute ticks. Keep the
@@ -135,8 +162,18 @@ class MorningWidget : AppWidgetProvider() {
             views.setViewPadding(R.id.widget, horizontal, vertical, horizontal, vertical)
             visible(R.id.widget_day, size.date)
             visible(R.id.watermark, size.date)
+            // The drawable itself is capped at 40%. Keep the clock and weather fully opaque.
+            views.setInt(R.id.watermark, "setImageAlpha", when (weather?.sunriseLevel) {
+                0 -> 108
+                2 -> 255
+                else -> 154
+            })
             visible(R.id.weather_area, size.weather)
-            visible(R.id.weather_label, forecast == null || size.place || (size.width >= 130 && forecast.stale(now)))
+            val showIcon = forecast != null || weather?.selected?.isBlank() == true
+            visible(R.id.weather_icon, showIcon)
+            visible(R.id.weather_label, forecast == null || size.place)
+            views.setViewLayoutMargin(R.id.weather_label, RemoteViews.MARGIN_START, if (showIcon) 8f else 0f,
+                TypedValue.COMPLEX_UNIT_DIP)
             views.setImageViewResource(R.id.weather_icon, sky?.icon ?: R.drawable.w_partly)
             views.setContentDescription(R.id.weather_icon, sky?.title)
             views.setTextViewText(R.id.weather_temp, forecast?.let {
@@ -151,7 +188,13 @@ class MorningWidget : AppWidgetProvider() {
             visible(R.id.next, next != null)
             val today = LocalDate.now()
             views.setTextViewText(R.id.widget_day, widgetDate(today, size.fullDate))
-            val maxLabel = (size.width - (if (rain != null) 183 else if (forecast != null) 103 else 48)).coerceAtLeast(36)
+            val reserved = when {
+                rain != null -> 183
+                forecast != null -> 103
+                showIcon -> 48
+                else -> 18
+            }
+            val maxLabel = (size.width - reserved).coerceAtLeast(36)
             val paint = android.text.TextPaint().apply {
                 textSize = (if (size.small) 13 else 16) * density *
                     context.resources.configuration.fontScale.coerceIn(1f, 1.18f)

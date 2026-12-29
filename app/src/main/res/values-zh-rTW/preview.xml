@@ -1,0 +1,7 @@
+<resources>
+    <string name="preview_alarm">試聽這顆鬧鐘</string>
+    <string name="preview_stop">停止試聽</string>
+    <string name="preview_volume">鬧鐘音量 %1$d/%2$d</string>
+    <string name="preview_last_output">上次試聽 · %1$s</string>
+    <string name="preview_busy">請等響鈴或外放測試結束後再試聽。</string>
+</resources>

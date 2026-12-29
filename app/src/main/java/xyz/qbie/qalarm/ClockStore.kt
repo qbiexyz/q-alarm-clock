@@ -68,6 +68,8 @@ internal fun AlarmManager.userAlarm(at: Long?, show: PendingIntent, operation: P
     }
 }
 
+internal data class UndoNotice(val text: String, val change: AlarmUndo, val until: Long)
+
 // Activities, receiver and service are in one process. All state transitions are
 // serialized by the main looper. Store one snapshot before arming the next pair
 // of PendingIntents, including queued and snoozed occurrences.
@@ -84,6 +86,16 @@ internal class ClockStore(private val app: Context) {
     var output by mutableStateOf("")
     var scheduleFailed by mutableStateOf(false)
         private set
+    var pendingUndo by mutableStateOf<UndoNotice?>(null)
+        private set
+    var folded by mutableStateOf(prefs.getStringSet("folded", null).orEmpty().toSet())
+        private set
+
+    fun fold(id: String) {
+        val ids = state.book.groups.map { it.id }.toSet()
+        folded = (if (id in folded) folded - id else folded + id).intersect(ids)
+        prefs.edit { putStringSet("folded", folded) }
+    }
 
     private fun load(): ClockData = runCatching {
         prefs.getString("snapshot", null)?.let { clockJson.decodeFromString<ClockData>(it) } ?: ClockData()
@@ -112,6 +124,8 @@ internal class ClockStore(private val app: Context) {
 
     private fun save(value: ClockData, force: Boolean = false, delivering: Boolean = false) {
         val old = state
+        if (old.book != value.book || old.naps != value.naps || old.skipped != value.skipped ||
+            old.queue != value.queue) pendingUndo = null
         val next = value.copy(boot = boot, savedWall = System.currentTimeMillis(),
             savedElapsed = SystemClock.elapsedRealtime())
         prefs.edit { putString("snapshot", clockJson.encodeToString(next)) }
@@ -154,25 +168,52 @@ internal class ClockStore(private val app: Context) {
         save(current.updated(change(current.book), wall, reset))
     }
 
+    fun action(message: String, change: (ClockData, Long) -> ClockData?) {
+        val wall = System.currentTimeMillis()
+        val current = state.collectDue(wall, SystemClock.elapsedRealtime())
+        val next = change(current, wall)
+        if (next == null) app.message(tr(R.string.restore_error))
+        if (next != null || current != state) save(next ?: current)
+        if (next != null && next != current && current.queue == next.queue) {
+            pendingUndo = UndoNotice(message, AlarmUndo(current, next), SystemClock.elapsedRealtime() + 6000)
+        }
+    }
+
+    fun editBook(message: String, reset: Set<String> = emptySet(), change: (Book) -> Book) {
+        action(message) { current, wall -> current.updated(change(current.book), wall, reset) }
+    }
+
+    fun finishUndo(notice: UndoNotice, restore: Boolean) {
+        if (pendingUndo !== notice) return
+        pendingUndo = null
+        if (!restore || SystemClock.elapsedRealtime() > notice.until) return
+        val now = System.currentTimeMillis()
+        val current = state.collectDue(now, SystemClock.elapsedRealtime())
+        val prior = notice.change.restore(current, now)
+        if (prior == null) app.message(tr(R.string.restore_error))
+        save(prior ?: current)
+    }
+
     fun restoreSkipped(slot: Slot): Boolean {
         val now = System.currentTimeMillis()
         val current = state.collectDue(now, SystemClock.elapsedRealtime())
         val next = current.restoreSkipped(slot, now)
         save(next)
-        return slot in next.restored && slot.at > now
+        // Only conditional backups need a persisted exemption after restoration.
+        return slot in current.skipped && slot.at > now && slot !in next.skipped
     }
 
     fun changeWatch(watch: Watch) = save(state.copy(watch = watch))
 
     fun changeTimers(original: List<TimerItem>, revised: List<TimerItem>) {
         val current = state.collectDue(System.currentTimeMillis(), SystemClock.elapsedRealtime())
-        val kept = revised.filter { t ->
-            original.none { it.id == t.id } || current.timers.any { it.id == t.id }
-        }
+        val kept = mergeTimers(current.timers, original, revised)
         save(current.copy(timers = kept))
     }
 
-    fun cancelNap(key: String) = save(state.copy(naps = state.naps.filterNot { it.key == key }))
+    fun cancelNap(key: String) = action(tr(R.string.q15_canceled)) { data, _ ->
+        data.copy(naps = data.naps.filterNot { it.key == key })
+    }
 
     fun warn(text: String) {
         if (state.warning != text) save(state.copy(warning = text))

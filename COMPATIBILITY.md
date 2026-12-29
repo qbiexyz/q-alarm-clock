@@ -12,9 +12,9 @@
 | --- | --- | --- | --- | --- | --- |
 | Xiaomi · HyperOS 4 | 17 | Early speaker test / 初期外放測試 | Audible / 有聲 | Audible / 有聲 | Audible / 有聲 |
 
-One person reported the three results above during the initial Bluetooth tests. The exact APK build was not recorded. **v1.4.0 awaits a physical-device report.** Routing can change after an OS update, with a different headset, or when a call is in progress. Emulator checks are listed separately in the [test notes](docs/verification.md).
+One person reported the three results above during the initial Bluetooth tests. The exact APK build was not recorded. **v1.5.0 awaits a physical-device report.** Routing can change after an OS update, with a different headset, or when a call is in progress. Emulator checks are listed separately in the [test notes](docs/verification.md).
 
-以上是同一位使用者在初期藍牙測試中的三種實測結果，當時未記錄確切 APK 版號。**v1.4.0 仍待實機回報。** 系統更新、耳機型號及通話狀態皆可能影響輸出。[測試紀錄](docs/verification.md)另列模擬器結果。
+以上是同一位使用者在初期藍牙測試中的三種實測結果，當時未記錄確切 APK 版號。**v1.5.0 仍待實機回報。** 系統更新、耳機型號及通話狀態皆可能影響輸出。[測試紀錄](docs/verification.md)另列模擬器結果。
 
 ## Repeat the test · 重現方式
 

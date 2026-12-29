@@ -75,7 +75,7 @@ internal data class Book(
 }
 
 @Serializable
-internal data class Slot(val alarm: String, val day: Long, val at: Long)
+internal data class Slot(val alarm: String, val day: Long, val at: Long, val manual: Boolean = false)
 
 @Serializable
 internal data class Signal(
@@ -93,7 +93,7 @@ internal data class Signal(
     val groupDay: Long = 0,
 )
 
-private fun Book.signal(a: Alarm, slot: Slot, key: String) = Signal(
+internal fun Book.signal(a: Alarm, slot: Slot, key: String) = Signal(
     key = key, at = slot.at, alarm = a.id, group = a.group, groupDay = slot.day - a.carry,
     title = a.name.ifBlank { group(a.group)?.name.orEmpty() }, note = a.note,
     tone = toneFor(a), vibrate = a.vibrate,
@@ -135,7 +135,8 @@ internal data class ClockData(
         }
         fun active(slot: Slot): Slot? {
             val a = book.alarm(slot.alarm) ?: return null
-            return backupSlot(a, book.group(a.group), slot.day, now, zone)
+            if (!slot.manual && (!a.skipIfStopped || a.group.isBlank())) return null
+            return slotOn(a, book.group(a.group), slot.day, now, zone)?.copy(manual = slot.manual)
         }
         val pending = skipped.mapNotNull(::active).sortedBy { it.at }
         val next = alarms.mapNotNull { nextSlot(it, book.group(it.group), now, zone, pending) }
@@ -194,11 +195,11 @@ private fun occurrence(a: Alarm, g: Group?, day: Long, zone: ZoneId): ZonedDateT
 
 // Evaluate the actual occurrence on this batch date. A move can place another
 // date's regular occurrence ahead of it in the next-alarm list.
-private fun backupSlot(a: Alarm, g: Group?, day: Long, now: Long, zone: ZoneId): Slot? {
-    if (!a.skipIfStopped || !a.enabled || g?.enabled != true || !eligible(a, g, day)) return null
+internal fun slotOn(a: Alarm, g: Group?, day: Long, now: Long, zone: ZoneId): Slot? {
+    if (!a.enabled || g?.enabled == false || !eligible(a, g, day)) return null
     val time = occurrence(a, g, day, zone)
     val at = time.toInstant().toEpochMilli()
-    if (at <= now || g.mutedDay == time.toLocalDate().toEpochDay()) return null
+    if (at <= now || g?.mutedDay == time.toLocalDate().toEpochDay()) return null
     return Slot(a.id, day, at)
 }
 
@@ -253,13 +254,9 @@ internal fun nextSlot(a: Alarm, g: Group?, now: Long, zone: ZoneId, skipped: Lis
             day = end
             continue
         }
-        if (eligible(a, g, day) && !(a.skipIfStopped && skipped.any { it.alarm == a.id && it.day == day })) {
-            val time = occurrence(a, g, day, zone)
-            val millis = time.toInstant().toEpochMilli()
-            if (millis > now && time.toLocalDate().toEpochDay() != g?.mutedDay &&
-                (best == null || millis < best.at)) {
-                best = Slot(a.id, day, millis)
-            }
+        if (skipped.none { (it.manual || a.skipIfStopped) && it.alarm == a.id && it.day == day }) {
+            val slot = slotOn(a, g, day, now, zone)
+            if (slot != null && (best == null || slot.at < best.at)) best = slot
         }
         if (best != null && day > best.day) break
         day++
@@ -270,7 +267,7 @@ internal fun nextSlot(a: Alarm, g: Group?, now: Long, zone: ZoneId, skipped: Lis
 internal fun ClockData.updated(newBook: Book, now: Long, reset: Set<String> = emptySet(),
     zone: ZoneId = ZoneId.systemDefault()): ClockData {
     fun keep(signal: Signal): Boolean {
-        if (signal.timer) return true
+        if (signal.timer || signal.alarm.isEmpty()) return true
         val a = newBook.alarm(signal.alarm) ?: return false
         // A consumed one-shot is disabled but its snooze is still valid.
         return signal.alarm !in reset && newBook.group(a.group)?.enabled != false
@@ -327,7 +324,7 @@ internal fun ClockData.restore(wall: Long, elapsed: Long, zoneChanged: Boolean, 
 internal fun ClockData.restoreSkipped(slot: Slot, wall: Long, zone: ZoneId = ZoneId.systemDefault()): ClockData {
     if (slot !in skipped || slot.at <= wall) return this
     // Restoring this occurrence wins even if a second alarm is stopped before it rings.
-    return copy(skipped = skipped - slot, restored = restored + slot).plan(wall, zone)
+    return copy(skipped = skipped - slot, restored = restored + slot.copy(manual = false)).plan(wall, zone)
 }
 
 internal fun ClockData.answer(key: String, action: Answer, wall: Long, zone: ZoneId = ZoneId.systemDefault()): ClockData {
@@ -340,11 +337,7 @@ internal fun ClockData.answer(key: String, action: Answer, wall: Long, zone: Zon
     }
     if (action == Answer.STOP && !head.timer && head.group.isNotBlank() && head.groupDay != 0L) {
         // Do not touch queued rings, simultaneous slots or independent snoozes.
-        val group = book.group(head.group)
-        val linked = book.alarms.mapNotNull { a ->
-            if (a.group != head.group || a.id == head.alarm) null
-            else backupSlot(a, group, head.groupDay + a.carry, wall, zone)
-        }.filterNot { it in restored || it in skipped }
+        val linked = linkedBackups(head, wall, zone)
         if (linked.isNotEmpty()) return copy(queue = rest, skipped = skipped + linked).plan(wall, zone)
     }
     if (action != Answer.GROUP || head.group.isBlank()) return copy(queue = rest)

@@ -111,6 +111,37 @@ class ForecastTest {
         assertTrue(data.stale(now + 7200))
     }
 
+    @Test fun widgetShowsMeasurementsOnlyForCurrentData() {
+        val reading = data
+        assertEquals(WidgetForecast.CURRENT, widgetForecast(reading, now, loading = false, failed = false))
+        assertEquals(WidgetForecast.CURRENT, widgetForecast(reading, now + 7199, loading = true, failed = false))
+        assertEquals(WidgetForecast.STALE, widgetForecast(reading, now + 7200, loading = false, failed = false))
+        assertEquals(WidgetForecast.UPDATING, widgetForecast(reading, now + 7200, loading = true, failed = false))
+        assertEquals(WidgetForecast.FAILED, widgetForecast(reading, now + 20, loading = false, failed = true))
+        assertEquals(WidgetForecast.UPDATING, widgetForecast(reading, now + 21, loading = true, failed = true))
+        assertEquals(WidgetForecast.EMPTY, widgetForecast(null, now, loading = false, failed = false))
+        assertEquals(WidgetForecast.FAILED, widgetForecast(null, now, loading = false, failed = true))
+    }
+
+    @Test fun midnightAtForecastLocationExpiresEvenAOneSecondOldReading() {
+        val tomorrow = midnight + 86400
+        val reading = fullForecast(tomorrow - 1)
+        assertEquals(WidgetForecast.CURRENT, widgetForecast(reading, tomorrow - 1, false, false))
+        assertEquals(WidgetForecast.NO_TODAY, widgetForecast(reading, tomorrow, false, false))
+        assertEquals(WidgetForecast.NO_TODAY, widgetForecast(reading, tomorrow - 2, false, false))
+        assertEquals(WidgetForecast.UPDATING, widgetForecast(reading, tomorrow, true, false))
+        assertEquals(WidgetForecast.FAILED, widgetForecast(reading, tomorrow, false, true))
+    }
+
+    @Test fun rainSummaryUsesTheDailyMaximumAndNeverInventsAValueForUnknownRain() {
+        assertEquals(30, data.today(now)?.rain)
+        assertEquals(100, data.upcoming(now).first().rain)
+        val dry = parseForecast(raw.replace("[30,100]", "[0,100]"), "台北市", now)
+        val missing = parseForecast(raw.replace("[30,100]", "[null,100]"), "台北市", now)
+        assertEquals(0, dry.today(now)?.rain)
+        assertNull(missing.today(now)?.rain)
+    }
+
     @Test fun cacheHasNoServerCoordinates() {
         val encoded = Json.encodeToString(data)
         assertFalse(encoded.contains("latitude") || encoded.contains("longitude"))

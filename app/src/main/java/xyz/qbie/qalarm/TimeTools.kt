@@ -445,6 +445,7 @@ private fun TimerRow(timer: TimerItem, canSchedule: Boolean, onChange: (TimerIte
             Text(
                 tr(when {
                     left == 0L -> R.string.tools14_expired
+                    timer.idle -> R.string.tools14_ready
                     !running -> R.string.tools14_paused
                     else -> R.string.tools14_counting
                 }) + "  ·  " + presetText((timer.duration / 1_000).toInt()),
@@ -464,18 +465,18 @@ private fun TimerRow(timer: TimerItem, canSchedule: Boolean, onChange: (TimerIte
                 ) {
                     Text(tr(when {
                         running -> R.string.tools14_pause
-                        left == timer.duration -> R.string.tools14_start
+                        timer.idle -> R.string.tools14_start
                         else -> R.string.tools14_resume
                     }))
                 }
                 TextButton(
                     onClick = { onChange(timer.addMinute(SystemClock.elapsedRealtime())) },
-                    modifier = action, enabled = left in 1L..(MAX_TIMER_MS - 60_000L),
+                    modifier = action, enabled = (!running || canSchedule) && left in 1L..(MAX_TIMER_MS - 60_000L),
                     contentPadding = PaddingValues(horizontal = 2.dp),
                 ) { Text(tr(R.string.tools14_plus_minute)) }
                 TextButton(
                     onClick = { onChange(timer.reset(SystemClock.elapsedRealtime())) },
-                    enabled = left > 0 && (running || left != timer.duration),
+                    enabled = left > 0 && (!timer.idle || left != timer.duration),
                     modifier = action, contentPadding = PaddingValues(horizontal = 4.dp),
                 ) { Text(tr(R.string.tools14_reset)) }
             }

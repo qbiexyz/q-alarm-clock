@@ -145,7 +145,6 @@
     <string name="taiwan_next">After a Taiwan workday</string>
     <string name="unscheduled">Not scheduled</string>
     <string name="change_time">Edit time</string>
-    <string name="skipped">Skipped this time</string>
     <string name="undo">Undo</string>
     <string name="toggle_alarm">Toggle %1$s alarm</string>
     <string name="earlier">Earlier</string>

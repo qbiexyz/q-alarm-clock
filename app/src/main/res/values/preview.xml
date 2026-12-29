@@ -1,0 +1,7 @@
+<resources>
+    <string name="preview_alarm">Preview this alarm</string>
+    <string name="preview_stop">Stop preview</string>
+    <string name="preview_volume">Alarm volume %1$d/%2$d</string>
+    <string name="preview_last_output">Last preview · %1$s</string>
+    <string name="preview_busy">Wait for the alert or speaker test to finish.</string>
+</resources>

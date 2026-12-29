@@ -1,3 +1,37 @@
+# Q Dawn 1.5.0 · Q晨響驗證紀錄
+
+[English](../README.md) · [繁體中文](../README.zh-TW.md) · [Speaker compatibility / 外放相容性](../COMPATIBILITY.md)
+
+## Android 17 · API 37
+
+We installed the signed APK over v1.4.0 on a 360 dp Android 17 emulator. The four existing test alarms retained their notes and off states. The pinned widget still displayed the selected city. Tests used synthetic schedules and the built-in tone.
+
+- Moved a daily 7 AM alarm to 7:20, reviewed the 7:05 and 7:10 backups, moved them to 7:25 and 7:30, then undid the change. Checked the collision with a separate 7:30 reminder. Repeated with **Next only** in Traditional Chinese and checked that the fixed times stayed unchanged.
+- Checked **I’m awake**, a single skip, **Tomorrow** in the weekly view, duplicating a group member, a 20-minute nap and cancellation, collapse after a cold start, deletion and undo. Edited an off alarm in both the dial and the full editor, then enabled it explicitly.
+- Checked five-second preview and manual stop. Scheduled lock-screen alarms in both languages used an active `USAGE_ALARM` player. Android reported the phone speaker. Volume down in English and volume up in Traditional Chinese each dismissed the alarm, skipped two backups and kept the reminder. Restoring a backup made it the next alarm.
+- On an upgrade test, Android reported English once while the active UI still showed Traditional Chinese. We added a fallback for that mismatch. Retests covered switching languages immediately after install, reopening the app and changing the 12/24-hour preference. Checked the English dial in landscape and the alarm screen, dial and forecast at 130% font size.
+- Both debug and release lint reported no issues. All 130 unit tests passed. Both locales have the same 439 translatable string keys and matching format placeholders. No new app permission or dependency was added.
+- The Android 17 emulator logged System UI and other system timeouts at boot under host load. The application had no crash or ANR event during the checks. The emulator cannot verify audible headphone or phone output.
+- Ran 10- and 15-minute timers together. From the notification we added a minute, paused, added another minute (14:54 → 15:54) and resumed. The other timer continued counting down. Checked the stopwatch lap and world clocks.
+- Checked all three sunrise levels on a transparent widget, both tap targets and a new 4 × 2 placement. Offline, the forecast showed the previous timestamp and a connection warning. The widget replaced the weather readings with a retry prompt. Both recovered after reconnection.
+
+### 繁體中文
+
+在 Android 17 模擬器以相同簽章從 v1.4.0 升級。原有四顆測試鬧鐘的備註與關閉狀態、已釘選小工具的城市都保留。使用合成排程和內建提示音。
+
+- 測試從首頁修改固定時間、「只改下次」、選擇一起移動備用鬧鐘、同時段提醒和復原。兩個編輯入口都保留關閉狀態，選擇開啟才重新排程。
+- 驗證「我已起床」、單次略過與恢復、七天預覽和明天篩選、複製草稿、建立與取消 20 分鐘午睡、群組收合後重啟，以及刪除復原。
+- 試聽可手動停止或五秒自停。中英文鎖屏鬧鐘到點後，Android 都回報鬧鐘音訊通道和手機喇叭。英文按音量下鍵、繁中按音量上鍵停止，兩顆備用略過，出門提醒保留。恢復備用後，下一個鬧鐘同步更新。
+- 曾在覆蓋安裝後遇到系統已選英文、畫面留在繁中的情況。已加上語言不一致時的處理，重新測試安裝後立刻換語言、冷啟動和 12／24 小時制。另測英文橫向鐘面與 130% 字體下的鬧鐘、鐘面和天氣。
+- 130 項單元測試通過，Debug 和 Release Lint 均無問題。兩種語言各 439 個可翻譯字串，鍵名與格式參數一致。沒有新增 App 權限或相依套件。
+- 模擬器啟動時主機負載較高，曾記錄 System UI 和其他系統服務逾時。檢查期間未發現 Q晨響 的當機或無回應事件。
+- 同時倒數 10 和 15 分鐘。從通知控制其中一顆，測試暫停、加一分鐘與繼續，另一顆持續倒數。另檢查碼錶分圈和世界時鐘。
+- 實測小工具日出圖標淡、標準、深，點時間與點天氣各自進入對應頁面。重新加入時系統顯示 4 × 2。斷網時預報保留快取時間和錯誤提示，小工具隱藏舊讀數。恢復連線後兩邊都能更新。
+
+**Limits · 限制** — The emulator cannot establish audible output on Xiaomi hardware, Bluetooth coexistence or HyperOS scheduling. See the [physical-device checklist](../COMPATIBILITY.md). 實體喇叭是否發聲、連接藍牙耳機播放媒體時的結果，以及 HyperOS 的背景排程和桌面格數，仍需在手機上確認。
+
+---
+
 # Q Dawn 1.4.0 · Q晨響驗證紀錄
 
 [English](../README.md) · [繁體中文](../README.zh-TW.md) · [Speaker compatibility / 外放相容性](../COMPATIBILITY.md)

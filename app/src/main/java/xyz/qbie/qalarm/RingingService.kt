@@ -34,6 +34,7 @@ class RingingService : Service() {
             }
             return START_NOT_STICKY
         }
+        stopTonePreview()
         val notice = clock.notices.ringing(head, data.queue.size, data.book.snooze)
         startForeground(RING_ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         if (clock.audible == head.key) return START_STICKY

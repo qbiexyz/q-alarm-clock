@@ -84,20 +84,31 @@ private fun RingPage(signal: Signal, data: ClockData, output: String, onAnswer: 
         }
     }
     val group = data.book.group(signal.group)
+    val links = remember(data, signal, now / MINUTE) { data.linkedBackups(signal, now) }
+    val keep = remember(data, signal, links) { data.keepAfter(signal, links) }
     val readout: @Composable (Boolean) -> Unit = { compact ->
-        val label = if (signal.timer) tr(R.string.timer_done) else if (signal.snoozed) tr(R.string.snoozed_alarm) else tr(R.string.alarm)
+        val label = if (signal.timer) tr(R.string.timer_done)
+            else if (signal.snoozed && signal.alarm.isNotEmpty()) tr(R.string.snoozed_alarm) else tr(R.string.alarm)
         Text(queueLabel(label, data.queue.size),
             color = dawn.primary, fontSize = 17.sp)
         if (!compact) Sunrise(true, Modifier.fillMaxWidth().height(116.dp))
         Text(now.atZoneOf().format(hm), fontWeight = FontWeight.Medium, maxLines = 1,
             autoSize = TextAutoSize.StepBased(30.sp, if (compact) 64.sp else 76.sp),
             lineHeight = if (compact) 74.sp else 86.sp)
-        if (signal.title.isNotBlank() && signal.title != label) Text(signal.title, fontSize = 25.sp, maxLines = 2,
+        if (signal.title.isNotBlank() && signal.displayTitle != label) Text(signal.displayTitle, fontSize = 25.sp, maxLines = 2,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         if (signal.note.isNotBlank()) Text(signal.note, Modifier.padding(top = 6.dp),
             fontSize = 17.sp, lineHeight = 23.sp, textAlign = TextAlign.Center,
             color = dawn.onSurfaceVariant, maxLines = if (compact) 2 else 4, overflow = TextOverflow.Ellipsis)
         Text(output, color = dawn.onSurfaceVariant, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+        if (links.isNotEmpty()) {
+            Column(Modifier.padding(top = 10.dp).heightIn(max = 104.dp).verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(tr(R.string.q15_stop_skips, ringTimes(links.map { it.at }, signal.at)),
+                    color = dawn.primary, fontSize = 15.sp, textAlign = TextAlign.Center)
+                if (keep != null) Text(keep.stillRings(signal.at), fontSize = 14.sp, textAlign = TextAlign.Center)
+            }
+        }
     }
     val controls: @Composable () -> Unit = {
         if (!signal.timer) {

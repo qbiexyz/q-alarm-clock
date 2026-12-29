@@ -38,7 +38,12 @@
     <string name="weather14_rise">Sunrise</string>
     <string name="weather14_set">Sunset</string>
     <string name="weather14_feels">Feels like %1$s</string>
-    <string name="weather14_rain">Rain %1$s</string>
+    <string name="weather14_rain">Today’s peak rain chance %1$d%%</string>
+    <string name="weather15_cached">Saved at %1$s</string>
+    <string name="weather15_no_today">No forecast for today</string>
+    <string name="weather15_no_forecast">No forecast</string>
+    <string name="weather15_retry">Update failed</string>
+    <string name="weather15_retry_short">Retry</string>
     <string name="weather14_license">CC BY 4.0 · Rounded values</string>
     <string name="weather14_unit">Temperature unit</string>
     <string name="weather14_celsius">Celsius (°C)</string>

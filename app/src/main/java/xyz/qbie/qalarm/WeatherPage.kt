@@ -54,6 +54,8 @@ internal fun MainActivity.WeatherPage(preferences: Boolean, settings: () -> Unit
     val state = weather
     var cities by rememberSaveable { mutableStateOf(false) }
     var units by rememberSaveable { mutableStateOf(false) }
+    var sunrise by rememberSaveable { mutableStateOf(false) }
+    val shades = listOf(tr(R.string.q15_light), tr(R.string.q15_normal), tr(R.string.q15_bold))
     var denied by rememberSaveable { mutableStateOf(false) }
     var foreground by remember { mutableStateOf(locationGranted()) }
     var background by remember { mutableStateOf(backgroundGranted()) }
@@ -88,7 +90,8 @@ internal fun MainActivity.WeatherPage(preferences: Boolean, settings: () -> Unit
             var retryAfter = 0L
             while (true) {
                 now = Instant.now().epochSecond
-                val fresh = state.forecast?.let { !it.legacy && it.today(now) != null && now - it.updated < 1800 } == true
+                val fresh = !state.failed &&
+                    state.forecast?.let { !it.legacy && it.today(now) != null && now - it.updated < 1800 } == true
                 if (!preferences && selected && (!auto || foreground) && !fresh && now >= retryAfter) {
                     retryAfter = now + 900
                     lifecycleScope.launch { state.refresh() }
@@ -109,10 +112,15 @@ internal fun MainActivity.WeatherPage(preferences: Boolean, settings: () -> Unit
                         open(Intent(Intent.ACTION_VIEW, it.toUri()))
                     }
                     else {
-                        Image(painterResource(R.drawable.w_partly), null, Modifier.padding(top = 48.dp).size(72.dp))
+                        Icon(if (state.loading) Icons.Rounded.Refresh else Icons.Rounded.CloudOff, null,
+                            Modifier.padding(top = 48.dp).size(64.dp),
+                            tint = dawn.onSurfaceVariant)
                         Text(if (state.loading) tr(R.string.weather14_refreshing) else state.displayPlace, fontSize = 20.sp,
                             textAlign = TextAlign.Center)
-                        if (state.error.isNotBlank()) Text(state.error, color = dawn.error)
+                        if (!state.loading) {
+                            Text(tr(R.string.weather15_no_today), color = dawn.onSurfaceVariant)
+                            if (state.failed) Text(state.error, color = dawn.error, textAlign = TextAlign.Center)
+                        }
                     }
                     if (auto && !foreground) TextButton({ settings() }) { Text(tr(R.string.weather14_location_missing)) }
                     else if (forecast == null && !state.loading) TextButton({ settings() }) { Text(tr(R.string.weather14_change)) }
@@ -142,6 +150,7 @@ internal fun MainActivity.WeatherPage(preferences: Boolean, settings: () -> Unit
                         OptionRow(tr(R.string.weather14_widget_color), if (state.dark) tr(R.string.weather14_dark) else tr(R.string.weather14_white), Icons.Rounded.Contrast) {
                             state.appearance(!state.dark, state.showAlarm)
                         }
+                        OptionRow(tr(R.string.q15_sun), shades[state.sunriseLevel], Icons.Rounded.WbSunny) { sunrise = true }
                         ToggleRow(tr(R.string.weather14_show_alarm), state.showAlarm) { state.appearance(state.dark, it) }
                     }
                     if (preferences && selected) WeatherStatus(state, now, auto, background) {
@@ -156,6 +165,9 @@ internal fun MainActivity.WeatherPage(preferences: Boolean, settings: () -> Unit
         cities = false
         choose(key, city)
     }
+    if (sunrise) PickOne(tr(R.string.q15_sun), shades, state.sunriseLevel, { sunrise = false }) {
+        state.appearance(state.dark, state.showAlarm, it)
+    }
     if (units) PickOne(tr(R.string.weather14_unit),
         listOf(tr(R.string.weather14_celsius), tr(R.string.weather14_fahrenheit)),
         if (state.fahrenheit) 1 else 0, { units = false }) { state.changeUnit(it == 1) }
@@ -163,13 +175,14 @@ internal fun MainActivity.WeatherPage(preferences: Boolean, settings: () -> Unit
 
 @Composable
 private fun ForecastView(data: Forecast, now: Long, state: Weather, open: (String) -> Unit) {
-    val error = state.error
+    val cached = state.failed || data.stale(now)
     val today = data.today(now) ?: return
     val condition = sky(data.code, data.daylight)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(if (state.city != null) state.displayPlace else state.widgetPlace(data),
             fontSize = 18.sp, fontWeight = FontWeight.Medium, color = dawn.primary,
             maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+        if (cached) Text(tr(R.string.weather15_cached, data.updatedAt()), fontSize = 14.sp, color = dawn.secondary)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Image(painterResource(condition.icon), null, Modifier.size(56.dp))
             Text(state.temperature(data.temp, data.tempF) + state.unit.last(),
@@ -179,18 +192,24 @@ private fun ForecastView(data: Forecast, now: Long, state: Weather, open: (Strin
         val low = state.temperature(today.low, today.lowF)
         val high = state.temperature(today.high, today.highF)
         Text("${condition.title}   $low – $high", fontSize = 16.sp, textAlign = TextAlign.Center)
-        val more = listOfNotNull(
-            data.feelsLike?.let { tr(R.string.weather14_feels, state.temperature(it, data.feelsLikeF)) },
-            today.rain?.let { tr(R.string.weather14_rain, "$it%") },
-        )
-        if (more.isNotEmpty()) Text(more.joinToString("   "), textAlign = TextAlign.Center, fontSize = 14.sp, color = dawn.onSurfaceVariant)
-        val status = when {
-            error.isNotBlank() -> " · $error"
-            data.stale(now) -> " · " + tr(R.string.weather14_stale)
-            else -> ""
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+            data.feelsLike?.let {
+                Text(tr(R.string.weather14_feels, state.temperature(it, data.feelsLikeF)),
+                    fontSize = 14.sp, color = dawn.onSurfaceVariant)
+            }
+            today.rain?.let {
+                Text(tr(R.string.weather14_rain, it), fontSize = 14.sp,
+                    textAlign = TextAlign.Center, color = dawn.onSurfaceVariant)
+            }
         }
-        Text(tr(R.string.weather14_updated, data.updatedAt()) + status, fontSize = 13.sp,
-            color = if (error.isBlank()) dawn.onSurfaceVariant else dawn.error, textAlign = TextAlign.Center)
+        val status = when {
+            state.loading -> tr(R.string.weather14_refreshing)
+            state.failed -> state.error
+            data.stale(now) -> tr(R.string.weather14_stale)
+            else -> tr(R.string.weather14_updated, data.updatedAt())
+        }
+        Text(status, fontSize = 13.sp, color = if (state.failed && !state.loading) dawn.error
+            else dawn.onSurfaceVariant, textAlign = TextAlign.Center)
     }
     val hours = data.remaining(now)
     if (hours.isNotEmpty()) Panel {
@@ -312,7 +331,7 @@ private fun MainActivity.WeatherStatus(state: Weather, now: Long, auto: Boolean,
             StatusLine(tr(R.string.weather14_background_updates), status)
             if (auto) StatusLine(tr(R.string.weather14_last_fix), stamp(state.lastLocated))
             StatusLine(tr(R.string.weather14_last_update), stamp(state.forecast?.updated ?: 0))
-            if (state.error.isNotEmpty()) Text("${stamp(state.lastAttempt)} · ${state.error}",
+            if (state.failed && !state.loading) Text("${stamp(state.lastAttempt)} · ${state.error}",
                 color = dawn.error, fontSize = 14.sp)
         }
     }

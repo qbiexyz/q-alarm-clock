@@ -46,6 +46,7 @@ class RingService : Service() {
             if (current == 0L) discardForegroundRequest(CHANNEL, PROBE_ID, startId)
             return START_NOT_STICKY
         }
+        stopTonePreview()
         current = id
         try {
             startForeground(PROBE_ID, notification(id), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)

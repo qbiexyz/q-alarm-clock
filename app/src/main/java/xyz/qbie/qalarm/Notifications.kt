@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
@@ -36,7 +37,7 @@ private const val TIMER_ID = 5
 internal fun Service.discardForegroundRequest(channel: String, id: Int, startId: Int) {
     val notice = NotificationCompat.Builder(this, channel)
         .setSmallIcon(R.drawable.ic_alarm)
-        .setContentTitle(getString(R.string.app_name))
+        .setContentTitle(tr(R.string.app_name))
         .setSilent(true)
         .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
         .build()
@@ -100,7 +101,8 @@ internal class ClockNotices(private val app: Context) {
         val inApp = ringInApp(resumed,
             app.getSystemService(PowerManager::class.java)?.isInteractive == true,
             app.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false)
-        val prefix = if (head.timer) tr(R.string.timer_done) else if (head.snoozed) tr(R.string.snooze) else tr(R.string.alarm)
+        val prefix = if (head.timer) tr(R.string.timer_done)
+            else if (head.snoozed && !head.quickNap) tr(R.string.snooze) else tr(R.string.alarm)
         val summary = queueLabel("$prefix  ${head.at.atZoneOf().format(hm)}", size)
         return NotificationCompat.Builder(app, RING_CHANNEL)
             .setSmallIcon(R.drawable.ic_alarm)
@@ -124,7 +126,7 @@ internal class ClockNotices(private val app: Context) {
                 if (inApp) setSilent(true) else setFullScreenIntent(show, true)
                 if (!head.timer) addAction(0, tr(R.string.snooze_for, snooze), action(Answer.NAP))
                 if (head.timer) addAction(0, tr(R.string.stop), action(Answer.STOP))
-                else addAction(0, tr(R.string.swipe_dismiss), show)
+                else addAction(0, tr(R.string.tools15_open_alarm), show)
             }.build()
     }
 
@@ -135,22 +137,39 @@ internal class ClockNotices(private val app: Context) {
         manager.notify(RING_ID, ringing(head, data.queue.size, data.book.snooze))
     }
 
-    private fun live(title: String, stamp: Long, timer: Boolean): Notification {
-        val page = if (timer) 2 else 1
-        val at = System.currentTimeMillis() + stamp - SystemClock.elapsedRealtime()
+    private fun live(title: String, stamp: Long, timer: TimerItem? = null, boot: Int = -1): Notification {
+        val running = timer == null || timer.end > 0
+        val elapsed = SystemClock.elapsedRealtime()
         return Notification.Builder(app, LIVE_CHANNEL)
             .setSmallIcon(R.drawable.ic_alarm)
             .setCategory(Notification.CATEGORY_STOPWATCH)
             .setContentTitle(title)
-            .setContentIntent(app.openClock(page))
-            .setWhen(at)
-            .setShowWhen(true)
-            .setUsesChronometer(true)
-            .setChronometerCountDown(timer)
-            .setOngoing(true)
+            .setContentIntent(app.openClock(if (timer == null) 1 else 2))
+            .setShowWhen(running)
+            .setOngoing(running)
             .setOnlyAlertOnce(true)
             .apply {
-                if (Build.VERSION.SDK_INT >= 36 &&
+                if (running) {
+                    setWhen(System.currentTimeMillis() + stamp - elapsed)
+                    setUsesChronometer(true)
+                    setChronometerCountDown(timer != null)
+                }
+                if (timer != null) {
+                    fun control(action: TimerAction, label: Int, icon: Int) {
+                        addAction(Notification.Action.Builder(Icon.createWithResource(app, icon),
+                            tr(label), app.timerAction(timer, boot, action)).build())
+                    }
+                    if (running) {
+                        control(TimerAction.PAUSE, R.string.tools14_pause, android.R.drawable.ic_media_pause)
+                    } else {
+                        setContentText(tr(R.string.tools15_paused_time, countdownDigits(timer.remaining)))
+                        control(TimerAction.RESUME, R.string.tools14_resume, android.R.drawable.ic_media_play)
+                    }
+                    if (timer.leftAt(elapsed) in 1L..(MAX_TIMER_MS - 60_000L)) {
+                        control(TimerAction.ADD_MINUTE, R.string.tools14_plus_minute, android.R.drawable.ic_input_add)
+                    }
+                }
+                if (running && Build.VERSION.SDK_INT >= 36 &&
                     Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
                     setRequestPromotedOngoing(true)
                 }
@@ -170,16 +189,18 @@ internal class ClockNotices(private val app: Context) {
             if (watch.start == 0L) manager.cancel(WATCH_ID)
             else {
                 val label = if (watch.laps.isEmpty()) tr(R.string.watch_tab) else tr(R.string.watch_laps, watch.laps.size + 1)
-                manager.notify(WATCH_ID, live(label, watch.start - watch.elapsed, false))
+                manager.notify(WATCH_ID, live(label, watch.start - watch.elapsed))
             }
         }
-        val started = data.timers.filter { it.end > 0 }
+        val now = SystemClock.elapsedRealtime()
+        val started = data.timers.filter { !it.idle && it.leftAt(now) > 0 }
         for (timer in old.timers) {
             if (started.none { it.id == timer.id }) manager.cancel(timer.id, TIMER_ID)
         }
         for (timer in started) {
             if (force || timer !in old.timers) {
-                manager.notify(timer.id, TIMER_ID, live(timer.label.ifBlank { tr(R.string.timer_tab) }, timer.end, true))
+                manager.notify(timer.id, TIMER_ID, live(timer.label.ifBlank { tr(R.string.timer_tab) },
+                    timer.end, timer, data.boot))
             }
         }
     }

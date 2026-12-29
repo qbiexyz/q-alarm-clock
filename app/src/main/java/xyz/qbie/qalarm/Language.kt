@@ -2,6 +2,7 @@ package xyz.qbie.qalarm
 
 import android.app.LocaleManager
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.text.format.DateFormat
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
@@ -13,24 +14,40 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-// Only the Application is retained. Services, lock screen, Compose and RemoteViews
-// share Android's app locale and the user's system-wide clock preference.
-private lateinit var application: ClockApp
+// Services, lock screen, Compose and RemoteViews share one set of resources.
+// Never hold an Activity or modify the device's global configuration.
+private var translations by mutableStateOf<Resources?>(null)
 internal var englishUi by mutableStateOf(false)
     private set
 internal var is24h by mutableStateOf(true)
     private set
 
 internal fun initDisplay(app: ClockApp) {
-    application = app
     updateDisplay(app)
 }
 
+internal fun staleLanguage(requested: String?, currentEnglish: Boolean): Boolean = when (requested) {
+    "en" -> !currentEnglish
+    "zh" -> currentEnglish
+    else -> false
+}
+
 internal fun updateDisplay(app: ClockApp): Boolean {
-    val english = app.resources.getBoolean(R.bool.ui_english)
+    val manager = app.getSystemService(LocaleManager::class.java)
+    val system = manager?.systemLocales
+    // After an APK update, the manager can already have the new selection while
+    // Application resources still resolve the previous language. Read through a
+    // local configuration in that window. Keep the normal Android fallback for
+    // system languages outside the supported pair.
+    val selected = manager?.applicationLocales?.takeUnless { it.isEmpty } ?: system
+    val resources = if (selected != null && staleLanguage(selected[0]?.language,
+            app.resources.getBoolean(R.bool.ui_english))) {
+        app.createConfigurationContext(Configuration().apply { setLocales(selected) }).resources
+    } else app.resources
+    translations = resources
+    val english = resources.getBoolean(R.bool.ui_english)
     // If the device has no explicit 12/24 preference, use the system locale,
     // even when the user has chosen a different language for Q Dawn.
-    val system = app.getSystemService(LocaleManager::class.java)?.systemLocales
     val context = if (system == null || system == app.resources.configuration.locales) app
         else app.createConfigurationContext(Configuration().apply { setLocales(system) })
     val full = DateFormat.is24HourFormat(context)
@@ -40,11 +57,13 @@ internal fun updateDisplay(app: ClockApp): Boolean {
     return true
 }
 
-internal fun tr(@StringRes id: Int, vararg args: Any): String =
-    if (args.isEmpty()) application.getString(id) else application.getString(id, *args)
+internal fun tr(@StringRes id: Int, vararg args: Any): String {
+    val resources = requireNotNull(translations)
+    return if (args.isEmpty()) resources.getString(id) else resources.getString(id, *args)
+}
 
 internal fun dayCount(count: Int): String =
-    application.resources.getQuantityString(R.plurals.exception_days, count, count)
+    requireNotNull(translations).getQuantityString(R.plurals.exception_days, count, count)
 
 internal val uiLocale: Locale get() = if (englishUi) Locale.ENGLISH else Locale.TAIWAN
 private val fullClock = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
@@ -81,7 +100,9 @@ internal fun widgetDate(day: LocalDate, full: Boolean): String = when {
     else -> day.format(DateTimeFormatter.ofPattern("M月d日　EEEE", Locale.TAIWAN))
 }
 
-internal val Signal.displayTitle get() = title.ifBlank { tr(if (timer) R.string.timer_tab else R.string.alarm) }
+internal val Signal.quickNap get() = !timer && snoozed && alarm.isBlank()
+internal val Signal.displayTitle get() = if (quickNap) tr(R.string.q15_nap)
+    else title.ifBlank { tr(if (timer) R.string.timer_tab else R.string.alarm) }
 internal fun queueLabel(label: String, size: Int) =
     if (size > 1) tr(R.string.more_queued, label, size - 1) else label
 

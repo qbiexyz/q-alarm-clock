@@ -144,7 +144,6 @@
     <string name="taiwan_next">台灣上班日隔天</string>
     <string name="unscheduled">未排程</string>
     <string name="change_time">調整時間</string>
-    <string name="skipped">本次已略過</string>
     <string name="undo">復原</string>
     <string name="toggle_alarm">開關%1$s 鬧鐘</string>
     <string name="earlier">提前</string>

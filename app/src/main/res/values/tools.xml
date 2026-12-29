@@ -1,4 +1,6 @@
 <resources>
+    <string name="tools15_open_alarm">Open alarm</string>
+    <string name="tools15_paused_time">Paused · %1$s</string>
     <string name="tools14_lap">Lap</string>
     <string name="tools14_reset">Reset</string>
     <string name="tools14_pause">Pause</string>

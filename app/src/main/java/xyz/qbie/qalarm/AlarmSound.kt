@@ -23,11 +23,27 @@ internal fun Context.readableTone(tone: Tone): Boolean = tone.uri.isBlank() ||
 
 // Both players follow STREAM_ALARM. Never change system volume, disconnect a
 // headset, enter communication mode, or change the route of other applications.
-internal class AlarmSound(
+internal class AlarmSound private constructor(
     private val app: Context,
-    private val signal: Signal,
+    private val tone: Tone,
+    private val timer: Boolean,
     private val fade: Int,
+    private val preview: PreviewListener?,
 ) {
+    constructor(app: Context, signal: Signal, fade: Int) :
+        this(app, signal.tone, signal.timer, fade, null)
+
+    // A short preview has no alarm queue entry, vibration or saved warnings.
+    // Long fades would mask most of the five-second sample.
+    constructor(app: Context, tone: Tone, preview: PreviewListener) :
+        this(app, tone, false, 0, preview)
+
+    interface PreviewListener {
+        fun output(route: String)
+        fun fallback()
+        fun failed(message: Int)
+    }
+
     private val audio = requireNotNull(app.getSystemService(AudioManager::class.java))
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -43,7 +59,9 @@ internal class AlarmSound(
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         .setAudioAttributes(attributes)
         .setOnAudioFocusChangeListener({ event ->
-            if (!closed && event == AudioManager.AUDIOFOCUS_LOSS) {
+            if (!closed && preview != null && event < 0) {
+                preview.failed(R.string.focus_lost)
+            } else if (!closed && event == AudioManager.AUDIOFOCUS_LOSS) {
                 focusHeld = false
                 handler.postDelayed({ requestFocus() }, 2_000)
             }
@@ -51,7 +69,10 @@ internal class AlarmSound(
 
     fun play() {
         requestFocus()
-        val tone = signal.tone
+        if (preview != null && !focusHeld) {
+            preview.failed(R.string.focus_failed)
+            return
+        }
         when {
             tone.uri.isEmpty() -> builtIn()
             !app.readableTone(tone) -> builtIn(missing = true)
@@ -64,7 +85,7 @@ internal class AlarmSound(
         focusHeld = runCatching {
             audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         }.getOrDefault(false)
-        if (!focusHeld) handler.postDelayed({ requestFocus() }, 2_000)
+        if (!focusHeld && preview == null) handler.postDelayed({ requestFocus() }, 2_000)
     }
 
     private fun open(tone: Tone) {
@@ -104,7 +125,9 @@ internal class AlarmSound(
         val old = media
         media = null
         old?.release()
-        if (missing) app.clock.warn("tone_fallback")
+        if (missing) {
+            if (preview != null) preview.fallback() else app.clock.warn("tone_fallback")
+        }
         runCatching {
             val samples = pulse()
             val player = AudioTrack.Builder().setAudioAttributes(attributes)
@@ -114,13 +137,15 @@ internal class AlarmSound(
                 .setBufferSizeInBytes(samples.size * 2).build()
             track = player
             check(player.write(samples, 0, samples.size) == samples.size)
-            check(player.setLoopPoints(0, samples.size, -1) == AudioTrack.SUCCESS)
+            check(player.setLoopPoints(0, samples.size, if (preview == null) -1 else 2) == AudioTrack.SUCCESS)
             begin(player) { player.play() }
-        }.onFailure { app.clock.warn("playback_error") }
+        }.onFailure {
+            if (preview != null) preview.failed(R.string.playback_error) else app.clock.warn("playback_error")
+        }
     }
 
     private fun selectSpeaker(player: AudioRouting) {
-        if (signal.timer) return
+        if (timer) return
         val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val target = outputs.find { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
             ?: outputs.find { speaker(it.type) }
@@ -148,7 +173,7 @@ internal class AlarmSound(
     // Unity gain is the user's current system alarm level, even after changing
     // it during a ring. Optional fade affects only this occurrence.
     private fun gain(now: Long) {
-        val value = alarmGain(now - started, if (signal.timer) 0 else fade)
+        val value = alarmGain(now - started, if (timer) 0 else fade)
         track?.setVolume(value)
         media?.setVolume(value, value)
     }
@@ -156,7 +181,7 @@ internal class AlarmSound(
     private fun inspect(player: AudioRouting) {
         val now = SystemClock.elapsedRealtime()
         runCatching { gain(now) }
-        if (signal.timer) {
+        if (timer) {
             app.clock.output = tr(R.string.system_output)
             return
         }
@@ -164,23 +189,25 @@ internal class AlarmSound(
             if (Build.VERSION.SDK_INT >= 36) player.routedDevices.map { it.type }
             else listOfNotNull(player.routedDevice?.type)
         }.getOrDefault(emptyList())
-        app.clock.output = routes(types)
+        val route = routes(types)
+        if (preview != null) preview.output(route) else app.clock.output = route
         when (checkRoute.observe(now, types)) {
             ActionStep.RETRY -> selectSpeaker(player)
             ActionStep.DEFAULT -> runCatching { player.setPreferredDevice(null) }
-            ActionStep.WARN -> app.clock.warn("speaker_warning")
+            ActionStep.WARN -> if (preview == null) app.clock.warn("speaker_warning")
             ActionStep.OBSERVE -> Unit
         }
     }
 
     fun close() {
+        if (closed) return
         closed = true
         scope.cancel()
         handler.removeCallbacksAndMessages(null)
         media?.release()
         track?.release()
         if (focusHeld) audio.abandonAudioFocusRequest(focus)
-        app.clock.output = ""
+        if (preview == null) app.clock.output = ""
     }
 }
 

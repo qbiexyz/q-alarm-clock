@@ -3,7 +3,6 @@ package xyz.qbie.qalarm
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
-import android.media.AudioManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -23,7 +22,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -35,14 +33,7 @@ internal fun SettingsPage(store: ClockStore, issues: List<SystemIssue>, resolve:
     val scope = rememberCoroutineScope()
     var dialog by rememberSaveable { mutableStateOf("") }
     var restore by remember { mutableStateOf<Book?>(null) }
-    val audio = remember { requireNotNull(context.getSystemService(AudioManager::class.java)) }
-    var level by remember { mutableIntStateOf(audio.getStreamVolume(AudioManager.STREAM_ALARM)) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1200)
-            level = audio.getStreamVolume(AudioManager.STREAM_ALARM)
-        }
-    }
+    val level = currentAlarmLevel()
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
             val success = withContext(Dispatchers.IO) {
@@ -88,18 +79,18 @@ internal fun SettingsPage(store: ClockStore, issues: List<SystemIssue>, resolve:
                 warnings.forEach { item -> OptionRow(item.message, danger = true) { resolve(item) } }
             }
             Panel {
+                OptionRow(tr(R.string.speaker_test), icon = Icons.AutoMirrored.Rounded.VolumeUp) {
+                    context.startActivity(Intent(context, ProbeActivity::class.java))
+                }
+                OptionRow(tr(R.string.alarm_volume),
+                    if (level.muted) tr(R.string.muted) else "${level.volume} / ${level.max}",
+                    danger = level.muted) { resolve(SystemIssue.VOLUME) }
                 ToneRow(book.tone, tr(R.string.default_sound)) { tone -> store.changeBook { it.copy(tone = tone ?: Tone()) } }
-                val muted = SystemIssue.VOLUME in issues
-                OptionRow(tr(R.string.alarm_volume), if (muted) tr(R.string.muted) else "$level / ${audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)}",
-                    danger = muted) { resolve(SystemIssue.VOLUME) }
                 OptionRow(tr(R.string.fade_in), fadeTitle(book.fade)) { dialog = "fade" }
                 OptionRow(tr(R.string.snooze), tr(R.string.minutes_count, book.snooze)) { dialog = "snooze" }
             }
             Panel {
                 OptionRow(tr(R.string.language), languages[selected], Icons.Rounded.Language) { dialog = "language" }
-                OptionRow(tr(R.string.speaker_test), icon = Icons.AutoMirrored.Rounded.VolumeUp) {
-                    context.startActivity(Intent(context, ProbeActivity::class.java))
-                }
                 OptionRow(tr(R.string.weather_widget), icon = Icons.Rounded.WbSunny, onClick = weatherSettings)
                 OptionRow(tr(R.string.add_widget), "4 × 2", Icons.Rounded.Widgets) {
                     val widgets = AppWidgetManager.getInstance(context)
@@ -125,6 +116,7 @@ internal fun SettingsPage(store: ClockStore, issues: List<SystemIssue>, resolve:
     when (dialog) {
         "language" -> PickOne(tr(R.string.language), languages, selected, close) { index ->
             locales.applicationLocales = android.os.LocaleList.forLanguageTags(listOf("", "zh-TW", "en")[index])
+            (context.applicationContext as ClockApp).syncDisplay()
         }
         "fade" -> PickOne(tr(R.string.fade_in), fadeOptions.map { fadeTitle(it) }, fadeOptions.indexOf(book.fade), close) { i ->
             store.changeBook { it.copy(fade = fadeOptions[i]) }

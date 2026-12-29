@@ -18,6 +18,7 @@ import android.location.LocationManager
 import android.os.CancellationSignal
 import android.os.UserManager
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -152,11 +153,14 @@ internal class Weather(private val app: ClockApp) {
         private set
     var dark by mutableStateOf(prefs.getBoolean("dark", false))
         private set
+    var sunriseLevel by mutableIntStateOf(prefs.getInt("sunrise", 1).coerceIn(0, 2))
+        private set
     var showAlarm by mutableStateOf(prefs.getBoolean("alarm", false))
         private set
     var loading by mutableStateOf(false)
         private set
     private var failure by mutableStateOf(prefs.getString("failure", "").orEmpty())
+    val failed get() = failure.isNotBlank()
     val error get() = weatherError(failure)
     var fahrenheit by mutableStateOf(prefs.getBoolean("fahrenheit", false))
         private set
@@ -196,10 +200,15 @@ internal class Weather(private val app: ClockApp) {
     private var generation = 0
     private val jobs get() = app.getSystemService(JobScheduler::class.java)
 
-    fun appearance(darkText: Boolean, nextAlarm: Boolean) {
+    fun appearance(darkText: Boolean, nextAlarm: Boolean, level: Int = sunriseLevel) {
         dark = darkText
         showAlarm = nextAlarm
-        prefs.edit { putBoolean("dark", dark); putBoolean("alarm", showAlarm) }
+        sunriseLevel = level.coerceIn(0, 2)
+        prefs.edit {
+            putBoolean("dark", dark)
+            putBoolean("alarm", showAlarm)
+            putInt("sunrise", sunriseLevel)
+        }
         render()
     }
 
@@ -281,8 +290,10 @@ internal class Weather(private val app: ClockApp) {
         fun begin() {
             lastAttempt = now
             loading = true
-            failure = ""
-            prefs.edit { putLong("attemptTime", now); remove("failure") }
+            // Clear failure only after a successful download. A cancelled
+            // retry must not make an old forecast look current again.
+            prefs.edit { putLong("attemptTime", now) }
+            if (failed || previous?.today(now) == null || previous.stale(now)) render()
         }
         var message = "location"
         try {
@@ -320,7 +331,11 @@ internal class Weather(private val app: ClockApp) {
                 reference = fix
                 districtEnglish = language
                 forecast = latest
-                prefs.edit { putString("forecast", Json.encodeToString(latest)) }
+                failure = ""
+                prefs.edit {
+                    putString("forecast", Json.encodeToString(latest))
+                    remove("failure")
+                }
             }
         } catch (cancel: CancellationException) {
             throw cancel

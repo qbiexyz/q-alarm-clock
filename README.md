@@ -1,12 +1,12 @@
 # Q Dawn — Alarm Clock for Android
 
-**English** · [繁體中文](README.zh-TW.md) · Android 13+ · 2.86 MB APK · [MIT](LICENSE)
+**English** · [繁體中文](README.zh-TW.md) · Android 13+ · 2.93 MB APK · [MIT](LICENSE)
 
 **Keep your headphones connected. Wake up to your phone.**
 
 Q Dawn (Q晨響) gives the phone speaker priority for alarms, even with Bluetooth headphones connected. Set a few backup alarms for a hard morning. When you dismiss the first one, Q Dawn can skip the backups and still remind you to leave.
 
-[**Download v1.4.0 APK**](https://github.com/qbiexyz/q-alarm-clock/releases/download/v1.4.0/q-alarm-clock-1.4.0.apk) · [Release & SHA-256](https://github.com/qbiexyz/q-alarm-clock/releases/tag/v1.4.0) · [What’s new](CHANGELOG.md) · [Speaker compatibility](COMPATIBILITY.md)
+[**Download v1.5.0 APK**](https://github.com/qbiexyz/q-alarm-clock/releases/download/v1.5.0/q-alarm-clock-1.5.0.apk) · [Release & SHA-256](https://github.com/qbiexyz/q-alarm-clock/releases/tag/v1.5.0) · [What’s new](CHANGELOG.md) · [Speaker compatibility](COMPATIBILITY.md)
 
 <p>
   <img src="docs/en/alarms.png" width="31%" alt="Grouped alarms with names, notes and the next scheduled time">
@@ -37,6 +37,13 @@ Create a group and use the **+** beside its name. Set three alarms five minutes 
 
 Slide to dismiss or press a volume key while the ringing screen is active. Only future alarms marked as backups are skipped, even when the batch crosses midnight. Snoozing or letting an alarm time out keeps the backups active. You can undo a skip before the alarm is due. The next batch starts fresh.
 
+## Adjust the next morning
+
+- **Tap the large time** to change a regular alarm. Select **Next only** for a one-time change. If a backup would ring first, check the new order and optionally move the backups with it. Q Dawn flags overlaps and keeps each alert separate.
+- **Open ⋮ on the next alarm** for **I’m awake**, **Quick nap** or **Next 7 days**. Review what will be skipped before confirming. Naps use the alarm speaker preference and leave no permanent alarm.
+- **Long-press an alarm** to skip once, duplicate it into an editable draft or delete it. Undo recent changes from the bottom of the screen. Group summaries remember which groups you collapsed.
+- **Tap a name or note** to preview the selected tone for five seconds at the system alarm volume. This also checks the inherited group or default sound. An off alarm stays off unless you enable it.
+
 <details>
 <summary>Fine-tune your routine</summary>
 
@@ -57,9 +64,9 @@ Slide to dismiss or press a volume key while the ringing screen is active. Only 
 </p>
 
 - **Weather** — Search worldwide, pick a Taiwan city or county, or use approximate location. See the next 24 hours, sunrise, sunset and five days ahead. Choose °C (default) or °F in weather settings.
-- **Transparent widget** — Resize the 4 × 2 clock to fit your launcher. Tap the time for alarms or the weather row for the forecast. Choose light or dark text and optionally show the next alarm.
+- **Transparent widget** — Resize the 4 × 2 clock to fit your launcher. Tap the time for alarms or the weather row for the forecast. In Weather settings, choose the sunrise intensity, light or dark text and whether to show the next alarm. A stale forecast is marked on the widget.
 - **World clock** — Search in English or Chinese and convert a time for a specific date across time zones.
-- **Stopwatch and timers** — Compare laps, save presets and run multiple timers. Follow progress from notifications.
+- **Stopwatch and timers** — Compare laps, save presets and run multiple timers. Pause, resume or add a minute to each timer from its notification.
 
 Choose English, Traditional Chinese or the system language in **Settings → Language**. Times use your phone’s 12/24-hour preference. The clock works offline, with no account, ads or analytics. [Privacy and permissions](PRIVACY.md)
 

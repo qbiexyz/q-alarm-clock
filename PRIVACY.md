@@ -1,6 +1,6 @@
 # Privacy · 隱私說明
 
-Q Dawn / Q晨響 v1.4.0 · [繁體中文](#繁體中文) · [English overview](README.md) · [繁中介紹](README.zh-TW.md)
+Q Dawn / Q晨響 v1.5.0 · [繁體中文](#繁體中文) · [English overview](README.md) · [繁中介紹](README.zh-TW.md)
 
 ## English
 

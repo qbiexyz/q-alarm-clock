@@ -2,6 +2,7 @@ package xyz.qbie.qalarm
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -49,7 +50,7 @@ internal fun remainingText(time: Long, now: Long): String {
 }
 
 @Composable
-private fun NextCard(next: Signal?) {
+private fun NextCard(next: Signal?, adjust: () -> Unit, edit: () -> Unit, tools: () -> Unit) {
     val time = next?.at
     var now by remember(time) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(time) {
@@ -60,23 +61,30 @@ private fun NextCard(next: Signal?) {
     }
     Column(Modifier.fillMaxWidth().background(Brush.linearGradient(
         listOf(Color(0xFF23314A), Color(0xFF1A2337), Color(0xFF2D2634))), RoundedCornerShape(28.dp))
-        .padding(start = 22.dp, top = 20.dp, bottom = 20.dp, end = 12.dp)) {
+        .combinedClickable(onClick = edit, onLongClickLabel = tr(R.string.q15_more), onLongClick = tools)
+        .padding(start = 20.dp, top = 14.dp, bottom = 16.dp, end = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1.4f)) {
-                val title = if (next?.snoozed == true) tr(R.string.snooze) else tr(R.string.next_alarm)
-                val label = next?.title?.takeIf { it.isNotBlank() }
-                Text(if (label == null) title else "$title · $label", fontSize = 14.sp, color = dawn.primary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                val title = if (next?.snoozed == true && next.alarm.isNotBlank()) tr(R.string.snooze) else tr(R.string.next_alarm)
+                val label = next?.takeIf { it.title.isNotBlank() || it.quickNap }?.displayTitle
+                Text(if (label == null) title else "$title · $label", color = dawn.primary,
+                    autoSize = TextAutoSize.StepBased(12.sp, 14.sp), lineHeight = 19.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                 if (time == null) {
                     Text(tr(R.string.no_alarm), Modifier.padding(top = 6.dp), fontWeight = FontWeight.Medium,
                         autoSize = TextAutoSize.StepBased(16.sp, 24.sp), maxLines = 1)
                 } else {
-                    Text(time.atZoneOf().format(hm), lineHeight = 54.sp,
+                    Text(time.atZoneOf().format(hm), Modifier.combinedClickable(
+                        onClickLabel = tr(if (next.snoozed) R.string.q15_more else R.string.change_time),
+                        onClick = adjust, onLongClick = tools).heightIn(min = 48.dp), lineHeight = 54.sp,
                         autoSize = TextAutoSize.StepBased(22.sp, 44.sp),
                         fontWeight = FontWeight.Medium, maxLines = 1)
                 }
             }
-            Sunrise(false, Modifier.weight(1f).height(76.dp))
+            Sunrise(false, Modifier.weight(.67f).padding(start = 6.dp).height(62.dp))
+            IconButton(tools, Modifier.align(Alignment.Top)) {
+                Icon(Icons.Rounded.MoreVert, tr(R.string.q15_more), tint = dawn.onSurfaceVariant)
+            }
         }
         if (time != null) {
             if (next.note.isNotBlank()) Text(next.note, Modifier.padding(bottom = 4.dp, end = 10.dp),
@@ -98,10 +106,13 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
     var alarmId by rememberSaveable { mutableStateOf<String?>(null) }
     var initialGroup by rememberSaveable { mutableStateOf("") }
     var groupId by rememberSaveable { mutableStateOf<String?>(null) }
-    var folded by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val folded = store.folded
+    var menu by rememberSaveable { mutableStateOf<String?>(null) }
+    var copyFrom by rememberSaveable { mutableStateOf<String?>(null) }
     val grouped = remember(book.alarms) { book.alarms.sortedBy { it.minute }.groupBy { it.group } }
     val today = LocalDate.now().toEpochDay()
     fun editAlarm(id: String = "", group: String = "") {
+        copyFrom = null
         initialGroup = group
         alarmId = id
     }
@@ -117,7 +128,18 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
         LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxWidth(),
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item("next") { key(data.savedWall) { NextCard(data.nextAlarm()) } }
+            item("next") {
+                val next = data.nextAlarm()
+                val regular = next?.takeUnless { it.snoozed }?.alarm
+                val tools = { menu = "" }
+                key(data.savedWall) {
+                    NextCard(next, {
+                        if (regular == null) tools() else quickTime = regular
+                    }, {
+                        if (regular == null) tools() else editAlarm(regular)
+                    }, tools)
+                }
+            }
             if (warning != null) item("alert") {
                 AlertRow(warning.message) { resolve(warning) }
             }
@@ -130,9 +152,11 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
             items(data.naps, key = { "nap" + it.key }) { nap ->
                 Panel {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(tr(R.string.snoozed_until, nap.at.atZoneOf().format(hm), nap.displayTitle),
+                        val shortNap = nap.alarm.isEmpty()
+                        Text(if (shortNap) tr(R.string.q15_nap_set, nap.at.atZoneOf().format(hm))
+                            else tr(R.string.snoozed_until, nap.at.atZoneOf().format(hm), nap.displayTitle),
                             Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        TextButton({ store.cancelNap(nap.key) }) { Text(tr(R.string.cancel_snooze)) }
+                        TextButton({ store.cancelNap(nap.key) }) { Text(tr(if (shortNap) R.string.cancel else R.string.cancel_snooze)) }
                     }
                 }
             }
@@ -158,12 +182,13 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
                     Column {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f).heightIn(min = 54.dp).clickable {
-                                folded = if (id in folded) folded - id else folded + id
+                                store.fold(id)
                             }, verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (id in folded) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
                                     if (id in folded) tr(R.string.expand) else tr(R.string.collapse), tint = dawn.onSurfaceVariant)
                                 Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                                    Text(group.name + "  ·  " + entries.size, fontSize = 17.sp,
+                                    val active = if (group.enabled) entries.count { it.enabled } else 0
+                                    Text(group.name + "  ·  " + active + "/" + entries.size, fontSize = 17.sp,
                                         fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val desc = when {
                                         !group.enabled -> tr(R.string.group_off)
@@ -173,7 +198,18 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
                                         group.taiwan -> tr(R.string.taiwan_workdays)
                                         else -> ""
                                     }
-                                    if (desc.isNotEmpty()) Text(desc, fontSize = 12.sp, color = dawn.onSurfaceVariant)
+                                    val summary = buildList {
+                                        if (desc.isNotEmpty()) add(desc)
+                                        if (group.enabled && id in folded) {
+                                            val first = data.slots.firstOrNull { book.alarm(it.alarm)?.group == id }
+                                            val nap = data.naps.filter { it.group == id }.minOfOrNull { it.at }
+                                            listOfNotNull(first?.at, nap).minOrNull()?.let { add(whenText(it)) }
+                                            val backups = entries.count { it.enabled && it.skipIfStopped }
+                                            if (backups > 0) add(tr(R.string.q15_backups, backups))
+                                        }
+                                    }
+                                    if (summary.isNotEmpty()) Text(summary.joinToString(" · "), fontSize = 12.sp,
+                                        lineHeight = 16.sp, color = dawn.onSurfaceVariant)
                                 }
                             }
                             IconButton({ editAlarm(group = id) }, enabled = book.alarms.size < ALARM_LIMIT) {
@@ -184,7 +220,7 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
                                     tint = dawn.onSurfaceVariant)
                             }
                             Switch(group.enabled, { enabled ->
-                                store.changeBook { current ->
+                                store.editBook(tr(if (enabled) R.string.q15_group_on else R.string.q15_group_off)) { current ->
                                     current.copy(groups = current.groups.map {
                                         if (it.id == id) it.copy(enabled = enabled) else it
                                     })
@@ -199,10 +235,10 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
                 if (id !in folded) items(entries, key = { "alarm" + it.id }) { a ->
                     val skip = data.skipped.firstOrNull { it.alarm == a.id && it.at > System.currentTimeMillis() }
                     AlarmCard(a, group, data.slots.firstOrNull { it.alarm == a.id }, today, skip,
-                        { editAlarm(a.id) }, { quickTime = a.id }, {
+                        { editAlarm(a.id) }, { quickTime = a.id }, { menu = a.id }, {
                             if (skip != null && !store.restoreSkipped(skip)) context.message(tr(R.string.restore_error))
                         }) { on ->
-                        store.changeBook(setOf(a.id)) { current ->
+                        store.editBook(tr(if (on) R.string.q15_on else R.string.q15_off), setOf(a.id)) { current ->
                             current.copy(alarms = current.alarms.map {
                                 if (it.id != a.id) it else if (on) it.rearmed() else it.copy(enabled = false)
                             })
@@ -212,24 +248,19 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
                 }
             }
         }
+        UndoBanner(store, Modifier.align(Alignment.BottomCenter))
     }
-    quickTime?.let { id ->
-        book.alarm(id)?.let { alarm ->
-            AlarmDial(alarm, book.group(alarm.group), data.skipped, { quickTime = null }) { minute ->
-                quickTime = null
-                if (minute != alarm.minute) {
-                    store.changeBook { current ->
-                        current.copy(alarms = current.alarms.map { a ->
-                            if (a.id != id) a else a.withTime(minute, java.time.ZonedDateTime.now())
-                        })
-                    }
-                    if (alarm.enabled) requireNotices()
-                }
-            }
+    menu?.let { id ->
+        AlarmOptions(store, id, { menu = null }, requireNotices) { source ->
+            editAlarm()
+            copyFrom = source
         }
     }
+    quickTime?.let { id ->
+        book.alarm(id)?.let { alarm -> QuickEdit(store, alarm, { quickTime = null }, requireNotices) }
+    }
     alarmId?.let { id ->
-        AlarmEditor(store, book.alarm(id), initialGroup, { alarmId = null }, requireNotices)
+        AlarmEditor(store, book.alarm(id), initialGroup, { alarmId = null }, requireNotices, copyFrom?.let(book::alarm))
     }
     groupId?.let { id ->
         GroupEditor(store, book.group(id), { groupId = null }) { added ->
@@ -251,11 +282,11 @@ internal fun AlertRow(text: String, dismiss: Boolean = false, click: () -> Unit)
 
 @Composable
 private fun AlarmCard(a: Alarm, group: Group?, slot: Slot?, today: Long, skipped: Slot?,
-    edit: () -> Unit, changeTime: () -> Unit, restore: () -> Unit, set: (Boolean) -> Unit) {
+    edit: () -> Unit, changeTime: () -> Unit, more: () -> Unit, restore: () -> Unit, set: (Boolean) -> Unit) {
     val time = clockText(a.minute)
     val enabled = a.enabled && group?.enabled != false
     val desc = buildList {
-        if (a.skipIfStopped && group != null) add(tr(R.string.backup))
+        if (a.skipIfStopped && group != null && a.name != tr(R.string.backup)) add(tr(R.string.backup))
         add(if (a.days != 0 && group?.taiwan == true && a.carry == 1) tr(R.string.taiwan_next)
             else repeatTitle(a.days, group?.taiwan == true))
         if (enabled && skipped == null) {
@@ -267,11 +298,13 @@ private fun AlarmCard(a: Alarm, group: Group?, slot: Slot?, today: Long, skipped
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = dawn.surface) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable(onClickLabel = tr(R.string.edit_alarm), onClick = edit)
+            Column(Modifier.weight(1f).combinedClickable(onClickLabel = tr(R.string.edit_alarm),
+                onClick = edit, onLongClickLabel = tr(R.string.q15_more), onLongClick = more)
                 .padding(top = 6.dp, end = 8.dp, bottom = 12.dp)
                 .alpha(if (enabled) 1f else .72f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(time, modifier = Modifier.clickable(onClickLabel = tr(R.string.change_time), onClick = changeTime)
+                    Text(time, modifier = Modifier.combinedClickable(onClickLabel = tr(R.string.change_time),
+                        onClick = changeTime, onLongClickLabel = tr(R.string.q15_more), onLongClick = more)
                         .heightIn(min = 48.dp).padding(vertical = 4.dp), fontSize = if (is24h) 33.sp else 27.sp, lineHeight = 40.sp,
                         fontWeight = FontWeight.Medium, maxLines = 1)
                     if (a.name.isNotBlank()) Text(a.name, Modifier.padding(start = 12.dp),
@@ -282,7 +315,7 @@ private fun AlarmCard(a: Alarm, group: Group?, slot: Slot?, today: Long, skipped
                 Text(desc, color = dawn.onSurfaceVariant, fontSize = 14.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (skipped != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr(R.string.skipped), color = dawn.primary, fontSize = 14.sp)
+                    Text(tr(R.string.q15_skip_time, whenText(skipped.at)), Modifier.weight(1f), color = dawn.primary, fontSize = 13.sp)
                     TextButton(restore) { Text(tr(R.string.undo)) }
                 }
             }

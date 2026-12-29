@@ -88,15 +88,17 @@ private fun RepeatPicker(days: Int, taiwan: Boolean, pick: (Int) -> Unit) {
 
 @Composable
 internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, close: () -> Unit,
-    requireNotices: () -> Unit) {
+    requireNotices: () -> Unit, template: Alarm? = null) {
     val context = LocalContext.current
     val book = store.state.book
     var item by formState {
-        old ?: Alarm(minute = 420, group = initialGroup,
+        old ?: template?.duplicate(ZonedDateTime.now()) ?: Alarm(minute = 420, group = initialGroup,
             days = if (book.group(initialGroup)?.taiwan == true) MON_FRI else 0)
     }
     var time by rememberSaveable { mutableIntStateOf(item.minute) }
-    var explicitDate by rememberSaveable { mutableLongStateOf(0L) }
+    var explicitDate by rememberSaveable { mutableLongStateOf(if (template != null) item.date else 0L) }
+    var enable by rememberSaveable { mutableStateOf(false) }
+    var review by remember { mutableStateOf<TimeChange?>(null) }
     var multiple by rememberSaveable { mutableStateOf(false) }
     var backups by rememberSaveable { mutableStateOf(false) }
     var amount by rememberSaveable { mutableStateOf("3") }
@@ -108,19 +110,17 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
     val interval = if (multiple) step.toIntOrNull() ?: 0 else 1
     val correctBatch = count in (if (multiple) 2..48 else 1..1) && interval in 1..720 &&
         (count - 1) * interval < 1440 && book.alarms.size + count - (if (old == null) 0 else 1) <= ALARM_LIMIT
-    val date = if (old != null && item.days == 0 && explicitDate == 0L && time != old.minute)
+    val date = if (old != null && item.days == 0 && explicitDate == 0L && (time != old.minute || enable))
         maxOf(old.date, nextDate(time, current)) else editDate(old, time, item.days, explicitDate, current)
     val changedTime = old == null || time != old.minute || date != old.date || item.days != old.days
-    val ready = item.copy(name = item.name.trim(), note = item.note.trim(), minute = time, date = date,
-        skipIfStopped = group != null && !multiple && item.skipIfStopped,
-        enabled = item.enabled || changedTime, lastDay = if (changedTime) 0 else item.lastDay,
-        carry = if (old != null && old.group != item.group) 0 else item.carry)
+    val ready = item.edited(time, date, enable, old).copy(
+        skipIfStopped = group != null && !multiple && item.skipIfStopped)
     val preview = if (correctBatch) adjustment(ready.copy(enabled = true),
         group?.copy(enabled = true), false, current.toInstant().toEpochMilli(), current.zone,
         skipped = store.state.skipped) else null
     val validDate = !ready.enabled || ready.days != 0 || date >= nextDate(time, current) || preview != null
     val valid = correctBatch && validDate
-    val save: () -> Unit = {
+    fun commit(change: TimeChange?, together: Boolean) {
         val now = ZonedDateTime.now()
         if (ready.enabled && ready.days == 0 && date < nextDate(time, now) &&
             nextSlot(ready, group?.copy(enabled = true), now.toInstant().toEpochMilli(), now.zone) == null) {
@@ -129,21 +129,29 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
             val added = batch(ready, count, interval, now).mapIndexed { index, a ->
                 if (index > 0 && group != null && backups) a.copy(skipIfStopped = true) else a
             }
-            store.changeBook { b ->
-                if (old == null) b.copy(alarms = b.alarms + added)
-                else b.copy(alarms = b.alarms.map {
-                    // A ring may have been handled while the editor was open.
-                    when {
-                        it.id != ready.id -> it
-                        changedTime -> ready
-                        else -> ready.copy(enabled = it.enabled, lastDay = it.lastDay)
+            if (old == null) {
+                store.changeBook { b -> b.copy(alarms = b.alarms + added) }
+            } else {
+                store.action(tr(R.string.q15_saved)) { currentData, wall ->
+                    val b = currentData.book
+                    val existing = b.alarm(ready.id)
+                    if (existing == null || change?.early?.any { it.at <= wall } == true) null
+                    else {
+                        val edited = if (changedTime || enable) ready
+                            else ready.copy(enabled = existing.enabled, lastDay = existing.lastDay)
+                        val updated = (change ?: TimeChange(edited, null)).applyTo(b, together)
+                        currentData.updated(updated, wall)
                     }
-                })
+                }
             }
             close()
             if (ready.enabled) requireNotices()
             if (multiple) context.message(tr(R.string.alarms_added, count))
         }
+    }
+    val save: () -> Unit = {
+        val change = if (changedTime && old != null) store.state.timeChange(ready, false, ZonedDateTime.now()) else null
+        if (change != null && change.early.isNotEmpty()) review = change else commit(change, false)
     }
     Editor(if (old == null) tr(R.string.add_alarm) else tr(R.string.edit_alarm), valid, close, save) {
         Row(Modifier.fillMaxWidth().clickable { mode = "time" }.padding(vertical = 6.dp),
@@ -153,6 +161,8 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
             Spacer(Modifier.width(12.dp))
             Icon(Icons.Rounded.Schedule, tr(R.string.pick_time), tint = dawn.primary, modifier = Modifier.size(24.dp))
         }
+        if (old?.enabled == false) ToggleRow(tr(R.string.q15_enable), enable) { enable = it }
+        if (group?.enabled == false) Text(tr(R.string.group_off), color = dawn.primary)
         RepeatPicker(item.days, group?.taiwan == true) { item = item.copy(days = it) }
         Panel {
             if (item.days == 0) DateRow(tr(R.string.date), date) { explicitDate = it }
@@ -190,6 +200,7 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
             ToneRow(item.tone, inherit = if (group?.tone != null) tr(R.string.group_sound_default) else tr(R.string.use_default)) {
                 item = item.copy(tone = it)
             }
+            TonePreview(store, ready)
             ToggleRow(tr(R.string.vibrate), item.vibrate) { item = item.copy(vibrate = it) }
         }
         if (old != null) {
@@ -197,9 +208,10 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
             TextButton({ mode = "delete" }, Modifier.fillMaxWidth()) { Text(tr(R.string.delete_alarm), color = dawn.error) }
         }
     }
+    review?.let { change -> ChangeReview(change, { review = null }) { commit(change, it) } }
     when (mode) {
-        "time" -> AlarmDial(ready, group, store.state.skipped, { mode = "" }, fixedDate = explicitDate != 0L) {
-            time = it
+        "time" -> AlarmDial(ready, group, store.state.skipped, { mode = "" }, fixedDate = explicitDate != 0L) { minute, _ ->
+            time = minute
             mode = ""
         }
         "groups" -> {
@@ -217,7 +229,7 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
             if (id != null) item = item.copy(group = id)
         }
         "delete" -> Confirm(tr(R.string.confirm_delete_alarm), clockText(item.minute), tr(R.string.delete), { mode = "" }) {
-            store.changeBook { b -> b.copy(alarms = b.alarms.filterNot { it.id == item.id }) }
+            store.editBook(tr(R.string.q15_deleted)) { b -> b.copy(alarms = b.alarms.filterNot { it.id == item.id }) }
             close()
         }
     }
@@ -260,7 +272,7 @@ internal fun GroupEditor(store: ClockStore, old: Group?, close: () -> Unit, save
     }
     if (deleting) Confirm(tr(R.string.confirm_delete_group), tr(R.string.group_warning, group.name, entries.size), tr(R.string.delete_all),
         { deleting = false }) {
-        store.changeBook { b -> b.copy(groups = b.groups.filterNot { it.id == group.id },
+        store.editBook(tr(R.string.q15_deleted_group)) { b -> b.copy(groups = b.groups.filterNot { it.id == group.id },
             alarms = b.alarms.filterNot { it.group == group.id }) }
         close()
     }
