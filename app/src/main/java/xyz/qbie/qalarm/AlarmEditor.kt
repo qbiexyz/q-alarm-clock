@@ -1,6 +1,9 @@
 package xyz.qbie.qalarm
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,7 +30,7 @@ import java.time.LocalDate
 import java.time.ZonedDateTime
 
 @Composable
-private fun NumberField(
+internal fun NumberField(
     modifier: Modifier, label: String, value: String, digits: Int, range: IntRange,
     large: Boolean = false, set: (String) -> Unit,
 ) {
@@ -92,39 +95,40 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
         old ?: Alarm(minute = 420, group = initialGroup,
             days = if (book.group(initialGroup)?.taiwan == true) MON_FRI else 0)
     }
-    var hour by rememberSaveable { mutableStateOf(clockText(item.minute).take(2)) }
-    var minute by rememberSaveable { mutableStateOf(clockText(item.minute).takeLast(2)) }
+    var time by rememberSaveable { mutableIntStateOf(item.minute) }
     var explicitDate by rememberSaveable { mutableLongStateOf(0L) }
     var multiple by rememberSaveable { mutableStateOf(false) }
+    var backups by rememberSaveable { mutableStateOf(false) }
     var amount by rememberSaveable { mutableStateOf("3") }
     var step by rememberSaveable { mutableStateOf("5") }
     var mode by rememberSaveable { mutableStateOf("") }
     val group = book.group(item.group)
     val current = ZonedDateTime.now()
-    val h = hour.toIntOrNull() ?: -1
-    val m = minute.toIntOrNull() ?: -1
-    val correctTime = h in 0..23 && m in 0..59
-    val time = if (correctTime) h * 60 + m else item.minute
     val count = if (multiple) amount.toIntOrNull() ?: 0 else 1
     val interval = if (multiple) step.toIntOrNull() ?: 0 else 1
     val correctBatch = count in (if (multiple) 2..48 else 1..1) && interval in 1..720 &&
         (count - 1) * interval < 1440 && book.alarms.size + count - (if (old == null) 0 else 1) <= ALARM_LIMIT
-    val date = editDate(old, time, item.days, explicitDate, current)
+    val date = if (old != null && item.days == 0 && explicitDate == 0L && time != old.minute)
+        maxOf(old.date, nextDate(time, current)) else editDate(old, time, item.days, explicitDate, current)
     val changedTime = old == null || time != old.minute || date != old.date || item.days != old.days
-    val ready = item.copy(name = item.name.trim(), minute = time, date = date,
+    val ready = item.copy(name = item.name.trim(), note = item.note.trim(), minute = time, date = date,
+        skipIfStopped = group != null && !multiple && item.skipIfStopped,
         enabled = item.enabled || changedTime, lastDay = if (changedTime) 0 else item.lastDay,
         carry = if (old != null && old.group != item.group) 0 else item.carry)
-    val preview = if (correctTime && correctBatch) adjustment(ready.copy(enabled = true),
-        group?.copy(enabled = true), false, current.toInstant().toEpochMilli(), current.zone) else null
+    val preview = if (correctBatch) adjustment(ready.copy(enabled = true),
+        group?.copy(enabled = true), false, current.toInstant().toEpochMilli(), current.zone,
+        skipped = store.state.skipped) else null
     val validDate = !ready.enabled || ready.days != 0 || date >= nextDate(time, current) || preview != null
-    val valid = correctTime && correctBatch && validDate
+    val valid = correctBatch && validDate
     val save: () -> Unit = {
         val now = ZonedDateTime.now()
         if (ready.enabled && ready.days == 0 && date < nextDate(time, now) &&
             nextSlot(ready, group?.copy(enabled = true), now.toInstant().toEpochMilli(), now.zone) == null) {
             context.message("時間已過，請重新選擇")
         } else {
-            val added = batch(ready, count, interval, now)
+            val added = batch(ready, count, interval, now).mapIndexed { index, a ->
+                if (index > 0 && group != null && backups) a.copy(skipIfStopped = true) else a
+            }
             store.changeBook { b ->
                 if (old == null) b.copy(alarms = b.alarms + added)
                 else b.copy(alarms = b.alarms.map {
@@ -142,26 +146,30 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
         }
     }
     Editor(if (old == null) "新增鬧鐘" else "編輯鬧鐘", valid, close, save) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            NumberField(Modifier.weight(1f), "時", hour, 2, 0..23, true) { hour = it }
-            Text("∶", fontSize = 32.sp, color = dawn.primary)
-            NumberField(Modifier.weight(1f), "分", minute, 2, 0..59, true) { minute = it }
+        Row(Modifier.fillMaxWidth().clickable { mode = "time" }.padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Text(clockText(time), fontSize = 52.sp, lineHeight = 62.sp, fontWeight = FontWeight.Medium,
+                color = dawn.primary)
+            Spacer(Modifier.width(12.dp))
+            Icon(Icons.Rounded.Schedule, "選擇時間", tint = dawn.primary, modifier = Modifier.size(24.dp))
         }
-        if (!correctTime) Text("請輸入 00:00 至 23:59", color = dawn.error)
         RepeatPicker(item.days, group?.taiwan == true) { item = item.copy(days = it) }
         Panel {
             if (item.days == 0) DateRow("日期", date) { explicitDate = it }
             OptionRow("群組", group?.name ?: "未分組") { mode = "groups" }
+            if (group != null && !multiple) ToggleRow("前面鬧鐘已停止時略過", item.skipIfStopped) {
+                item = item.copy(skipIfStopped = it)
+            }
             if (old == null) ToggleRow("批次新增", multiple) { multiple = it }
+            if (group != null && multiple) ToggleRow("第二個起設為備用鬧鐘", backups) { backups = it }
         }
-        if (correctTime && !validDate) Text("請選擇未來的日期或時間", color = dawn.error)
+        if (!validDate) Text("請選擇未來的日期或時間", color = dawn.error)
         if (multiple) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 NumberField(Modifier.weight(1f), "間隔（分鐘）", step, 3, 1..720) { step = it }
                 NumberField(Modifier.weight(1f), "次數", amount, 2, 2..48) { amount = it }
             }
-            if (correctBatch && correctTime) {
+            if (correctBatch) {
                 Text(List(count) {
                     val total = time + it * interval
                     (if (total >= 1440) "隔天 " else "") + clockText(total % 1440)
@@ -172,6 +180,11 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
         }
         OutlinedTextField(item.name, { item = item.copy(name = it.take(64)) }, Modifier.fillMaxWidth(),
             singleLine = true, label = { Text("名稱（選填）") }, shape = RoundedCornerShape(16.dp))
+        OutlinedTextField(item.note, { item = item.copy(note = it.take(200)) }, Modifier.fillMaxWidth(),
+            maxLines = 4, label = { Text("備註（選填）") }, shape = RoundedCornerShape(16.dp),
+            supportingText = if (item.note.isBlank()) null else ({
+                Text("響鈴與通知會顯示　${item.note.length}/200")
+            }))
         Panel {
             ToneRow(item.tone, inherit = if (group?.tone != null) "跟隨群組" else "跟隨預設") {
                 item = item.copy(tone = it)
@@ -184,6 +197,10 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
         }
     }
     when (mode) {
+        "time" -> AlarmDial(ready, group, store.state.skipped, { mode = "" }, fixedDate = explicitDate != 0L) {
+            time = it
+            mode = ""
+        }
         "groups" -> {
             val options = listOf("未分組") + book.groups.map { it.name } +
                 if (book.groups.size < GROUP_LIMIT) listOf("＋ 新增群組") else emptyList()
@@ -212,7 +229,7 @@ internal fun GroupEditor(store: ClockStore, old: Group?, close: () -> Unit, save
     var deleting by rememberSaveable { mutableStateOf(false) }
     val entries = book.alarms.filter { it.group == group.id }
     val next = entries.mapNotNull {
-        adjustment(it, group.copy(enabled = true), true, System.currentTimeMillis())
+        adjustment(it, group.copy(enabled = true), true, System.currentTimeMillis(), skipped = store.state.skipped)
     }.minByOrNull { it.at }
     val today = LocalDate.now().toEpochDay()
     val duplicate = book.groups.any { it.id != group.id && it.name == group.name.trim() }

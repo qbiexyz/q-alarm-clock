@@ -13,14 +13,14 @@ internal const val GROUP_LIMIT = 64
 @Serializable
 private data class Backup(val version: Int, val settings: Book)
 
-internal fun Book.exportSettings(): String = clockJson.encodeToString(Backup(1, this))
+internal fun Book.exportSettings(): String = clockJson.encodeToString(Backup(2, this))
 
 // A backup is a configuration snapshot. Never accept executable actions, routes,
 // running timers, live notifications, an alarm queue or persisted URI grants.
 internal fun importSettings(raw: String): Book {
     require(raw.length <= MAX_BACKUP)
     val backup = clockJson.decodeFromString<Backup>(raw)
-    require(backup.version == 1)
+    require(backup.version in 1..2)
     val data = backup.settings
     val id = Regex("[a-zA-Z0-9_-]{1,64}")
     fun tone(t: Tone?) {
@@ -57,7 +57,8 @@ internal fun importSettings(raw: String): Book {
         tone(g.tone)
     }
     for (a in data.alarms) {
-        require(id.matches(a.id) && a.name.length <= 64)
+        require(id.matches(a.id) && a.name.length <= 64 && a.note.length <= 200)
+        require(!a.skipIfStopped || a.group.isNotBlank())
         require(a.carry in 0..1)
         require(a.group.isEmpty() || data.group(a.group) != null)
         require(a.minute in 0..1439 && a.days in 0..ALL_DAYS && a.lastDay in 0..last)

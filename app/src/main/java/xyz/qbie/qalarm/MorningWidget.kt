@@ -95,10 +95,13 @@ class MorningWidget : AppWidgetProvider() {
             val forecast = weather?.forecast?.takeIf { it.today(now) != null }
             val rain = forecast?.today(now)?.rain?.takeIf { size.rain }
             val sky = forecast?.let { sky(it.code, it.daylight) }
-            val next = data.nextWall()?.takeIf { weather?.showAlarm == true && size.alarm }?.let { "鬧鐘  ${whenText(it)}" }
+            val next = data.nextAlarm()?.takeIf { weather?.showAlarm == true && size.alarm }?.let {
+                val name = if (size.place) it.title else "鬧鐘"
+                "${whenText(it.at)} · $name"
+            }
             val label = when {
                 forecast != null && forecast.stale(now) && !size.place -> "舊資料"
-                forecast != null && forecast.stale(now) -> "${forecast.local(forecast.updated).format(hm)} 更新"
+                forecast != null && forecast.stale(now) -> "${forecast.updatedAt()} 更新"
                 forecast != null -> forecast.place
                 !size.place -> if (weather?.selected.isNullOrEmpty()) "設定" else "更新"
                 weather == null -> "解鎖後查看天氣"
@@ -121,6 +124,7 @@ class MorningWidget : AppWidgetProvider() {
             val vertical = ((size.height - size.bodyHeight) * density / 2).toInt()
             views.setViewPadding(R.id.widget, horizontal, vertical, horizontal, vertical)
             visible(R.id.widget_day, size.date)
+            visible(R.id.watermark, size.date)
             visible(R.id.weather_area, size.weather)
             visible(R.id.weather_label, forecast == null || size.place || (size.width >= 130 && forecast.stale(now)))
             views.setImageViewResource(R.id.weather_icon, sky?.icon ?: R.drawable.w_partly)

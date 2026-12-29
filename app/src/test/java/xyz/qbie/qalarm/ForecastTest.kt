@@ -19,14 +19,85 @@ class ForecastTest {
     """.trimIndent()
     private val data get() = parseForecast(raw, "台北市", now)
 
-    @Test fun localDateAndRainAreForTodayOnly() {
+    @Test fun currentConditionsRemainSeparateFromFutureHoursAndMissingTemperatures() {
         assertEquals(23, data.temp)
         assertEquals(Day("2026-12-28", 25, 19, 1, 30), data.today(now))
         assertEquals(100, data.days.last().rain)
+        assertEquals(data.days.drop(1), data.upcoming(now))
         assertEquals(2, data.remaining(now).size)
         assertEquals(1, data.remaining(now + 50).size)
+        assertEquals(midnight + 86400, data.remaining(now + 50).single().time)
         assertNull(data.remaining(now + 50).single().rain)
         assertTrue(data.remaining(midnight + 86400).isEmpty())
+    }
+
+    private fun fullForecast(reading: Long): Forecast {
+        fun days(offset: Int) = List(6) { midnight + it * 86_400 + offset }
+        val text = """
+            {"timezone":"Asia/Taipei","current":{"time":$reading,"temperature_2m":18.1,
+             "apparent_temperature":15.8,"weather_code":0,"is_day":0},
+             "daily":{"time":${days(0)},"temperature_2m_max":[24,22,24,23,22,23],
+             "temperature_2m_min":[13,14,13,15,16,15],"weather_code":[0,1,2,3,45,81],
+             "sunrise":${days(6 * 3600)},"sunset":${days(18 * 3600)},
+             "precipitation_probability_max":[0,2,16,21,40,100]},
+             "hourly":{"time":${List(144) { midnight + it * 3600 }},"temperature_2m":${List(144) { 19 }},
+             "is_day":${List(144) { if (it % 24 in 6..17) 1 else 0 }},
+             "weather_code":${List(144) { 0 }},"precipitation_probability":${List(144) { 5 }}}}
+        """.trimIndent()
+        return parseForecast(text, "測試", reading)
+    }
+
+    @Test fun lateNightIncludesAllOfTomorrowAndFiveSubsequentDatesEvenWhenCached() {
+        val forecast = fullForecast(midnight + 7200)
+        assertEquals(16, forecast.feelsLike)
+        val late = midnight + 86399
+        val tomorrow = midnight + 86400
+        val hours = forecast.remaining(late)
+        assertEquals(List(24) { tomorrow + it * 3600 }, hours.map { it.time })
+        assertEquals(false, hours.first().daylight)
+        assertEquals(true, hours[6].daylight)
+        assertEquals(listOf(SolarEvent(tomorrow + 21600, true), SolarEvent(tomorrow + 64800, false)),
+            forecast.solarEvents(late))
+        assertEquals(listOf("2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"),
+            forecast.upcoming(late).map { it.date })
+        assertTrue(forecast.solarEvents(tomorrow).isEmpty())
+        assertTrue(forecast.upcoming(tomorrow).isEmpty())
+    }
+
+    @Test fun forecastWindowRollsForwardAtExactHourAndSkipsPastSunrise() {
+        val time = midnight + 21600
+        val forecast = fullForecast(time)
+        assertEquals(List(24) { time + (it + 1) * 3600 }, forecast.remaining(time).map { it.time })
+        assertEquals(listOf(SolarEvent(midnight + 64800, false), SolarEvent(time + 86400, true)),
+            forecast.solarEvents(time))
+        assertEquals(time + 7200, forecast.remaining(time + 3600).first().time)
+        assertEquals(24, forecast.remaining(time + 3600).size)
+        assertTrue(data.solarEvents(now).isEmpty())
+    }
+
+    @Test fun backgroundChecksUseForecastZoneAndKeepPreviousCacheUntilReplaced() {
+        val day = midnight + 12 * 3600
+        val afternoon = fullForecast(day)
+        assertFalse(afternoon.refreshDue(day + 30 * 60))
+        assertTrue(afternoon.refreshDue(day + 60 * 60))
+        assertFalse(data.refreshDue(now + 60 * 60))
+        assertTrue(data.refreshDue(now + 120 * 60))
+        assertTrue(afternoon.refreshDue(day - 1))
+        assertTrue(fullForecast(midnight + 86_399).refreshDue(midnight + 86_400))
+        val old = Json.decodeFromString<Forecast>(Json.encodeToString(data).replace(",\"legacy\":false", ""))
+        assertNotNull(old.today(now))
+        assertTrue(old.refreshDue(now))
+    }
+
+    @Test fun districtNamesAvoidNeighborhoodDetailsAndMovementRequiresEvidence() {
+        assertEquals("板橋區", districtName("新民里", "板橋區", "新北市", "臺灣"))
+        assertEquals("新北市", districtName("新民里", null, "新北市", "臺灣"))
+        assertNull(districtName("新民里", null, null, null))
+        assertFalse(moved(4_999f, "甲區", "乙區"))
+        assertTrue(moved(5_000f, "甲區", "甲區"))
+        assertFalse(moved(null, null, "甲區"))
+        assertFalse(moved(null, "甲區", "甲區"))
+        assertTrue(moved(null, "甲區", "乙區"))
     }
 
     @Test fun cacheCannotCrossMidnightOrClockRollback() {
@@ -58,6 +129,9 @@ class ForecastTest {
         assertTrue(url.startsWith("https://api.open-meteo.com/v1/forecast?latitude=25.05&longitude=121.55&"))
         assertFalse(url.contains("secret"))
         assertTrue(url.contains("timeformat=unixtime"))
+        assertTrue(url.contains("forecast_days=6"))
+        assertTrue(url.contains("apparent_temperature"))
+        assertTrue(url.contains("sunrise,sunset"))
     }
 
     @Test fun dayAndNightIconsAndSevereConditions() {

@@ -94,6 +94,9 @@ private fun RingPage(signal: Signal, data: ClockData, output: String, onAnswer: 
             lineHeight = if (compact) 74.sp else 86.sp)
         if (signal.title != label) Text(signal.title, fontSize = 25.sp, maxLines = 2,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        if (signal.note.isNotBlank()) Text(signal.note, Modifier.padding(top = 6.dp),
+            fontSize = 17.sp, lineHeight = 23.sp, textAlign = TextAlign.Center,
+            color = dawn.onSurfaceVariant, maxLines = if (compact) 2 else 4, overflow = TextOverflow.Ellipsis)
         Text(output, color = dawn.onSurfaceVariant, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
     }
     val controls: @Composable () -> Unit = {

@@ -57,6 +57,8 @@ internal data class Alarm(
     val lastDay: Long = 0,
     // The after-midnight part of a batch belongs to the previous group date.
     val carry: Int = 0,
+    val skipIfStopped: Boolean = false,
+    val note: String = "",
 )
 
 @Serializable
@@ -88,6 +90,15 @@ internal data class Signal(
     val vibrate: Boolean = true,
     val snoozed: Boolean = false,
     val timer: Boolean = false,
+    val note: String = "",
+    // Snoozing and moving a ring across midnight must preserve its original group occurrence.
+    val groupDay: Long = 0,
+)
+
+private fun Book.signal(a: Alarm, slot: Slot, key: String) = Signal(
+    key = key, at = slot.at, alarm = a.id, group = a.group, groupDay = slot.day - a.carry,
+    title = a.name.ifBlank { group(a.group)?.name ?: "鬧鐘" }, note = a.note,
+    tone = toneFor(a), vibrate = a.vibrate,
 )
 
 @Serializable
@@ -102,9 +113,21 @@ internal data class ClockData(
     val savedWall: Long = 0,
     val savedElapsed: Long = 0,
     val warning: String = "",
+    // Runtime decisions belong to an occurrence, not the exported alarm configuration.
+    val skipped: List<Slot> = emptyList(),
+    val restored: List<Slot> = emptyList(),
 ) {
     fun nextWall() = listOfNotNull(slots.minOfOrNull { it.at }, naps.minOfOrNull { it.at }).minOrNull()
     fun nextTimer() = timers.filter { it.end > 0 }.minOfOrNull { it.end }
+    fun nextAlarm(): Signal? {
+        val slot = slots.minByOrNull { it.at }
+        val nap = naps.minByOrNull { it.at }
+        // Tied regular alarms are queued before snoozes in collectDue.
+        if (slot == null || (nap != null && nap.at < slot.at)) return nap
+        val alarm = book.alarm(slot.alarm) ?: return nap
+        return book.signal(alarm, slot, key = "preview-" + slot.alarm)
+    }
+
     fun plan(now: Long, zone: ZoneId = ZoneId.systemDefault()): ClockData {
         // A one-shot can expire while its group is off, on vacation, or after a
         // clock change. Do not leave an enabled switch for a past occurrence.
@@ -112,8 +135,14 @@ internal data class ClockData(
             if (a.enabled && a.days == 0 && occurrence(a, book.group(a.group), a.date, zone)
                     .toInstant().toEpochMilli() <= now) a.copy(enabled = false) else a
         }
-        val next = alarms.mapNotNull { nextSlot(it, book.group(it.group), now, zone) }
-        return copy(book = book.copy(alarms = alarms), slots = next.sortedBy { it.at })
+        fun active(slot: Slot): Slot? {
+            val a = book.alarm(slot.alarm) ?: return null
+            return backupSlot(a, book.group(a.group), slot.day, now, zone)
+        }
+        val pending = skipped.mapNotNull(::active).sortedBy { it.at }
+        val next = alarms.mapNotNull { nextSlot(it, book.group(it.group), now, zone, pending) }
+        return copy(book = book.copy(alarms = alarms), slots = next.sortedBy { it.at },
+            skipped = pending, restored = restored.mapNotNull(::active))
     }
 }
 
@@ -165,6 +194,16 @@ private fun occurrence(a: Alarm, g: Group?, day: Long, zone: ZoneId): ZonedDateT
     return shiftedTime(day, a.minute, delta, zone)
 }
 
+// Evaluate the actual occurrence on this batch date. A move can place another
+// date's regular occurrence ahead of it in the next-alarm list.
+private fun backupSlot(a: Alarm, g: Group?, day: Long, now: Long, zone: ZoneId): Slot? {
+    if (!a.skipIfStopped || !a.enabled || g?.enabled != true || !eligible(a, g, day)) return null
+    val time = occurrence(a, g, day, zone)
+    val at = time.toInstant().toEpochMilli()
+    if (at <= now || g.mutedDay == time.toLocalDate().toEpochDay()) return null
+    return Slot(a.id, day, at)
+}
+
 internal fun shiftedTime(day: Long, minute: Int, delta: Int, zone: ZoneId): ZonedDateTime =
     LocalDate.ofEpochDay(day).atStartOfDay().plusMinutes(minute + delta.toLong()).atZone(zone)
 
@@ -176,8 +215,8 @@ internal data class Adjustment(val target: Long, val day: Long, val minute: Int,
 // Keep the actual next occurrence as the anchor. A previous adjustment must not
 // move tomorrow's preview back to a date that has already been consumed.
 internal fun adjustment(a: Alarm, group: Group?, byGroup: Boolean, now: Long,
-    zone: ZoneId = ZoneId.systemDefault()): Adjustment? {
-    val slot = nextSlot(a, group, now, zone) ?: return null
+    zone: ZoneId = ZoneId.systemDefault(), skipped: List<Slot> = emptyList()): Adjustment? {
+    val slot = nextSlot(a, group, now, zone, skipped) ?: return null
     if (byGroup && slot.day == a.rules.moveDay) return null
     val source = if (byGroup) slot.day - a.carry else slot.day
     return Adjustment(source, slot.day, a.minute, slot.at)
@@ -191,7 +230,7 @@ internal fun editDate(old: Alarm?, minute: Int, repeat: Int, explicit: Long, now
 
 // A shift changes only one source date. Local civil time handles DST gaps and overlaps.
 // Search from yesterday to include a late alarm moved across midnight.
-internal fun nextSlot(a: Alarm, g: Group?, now: Long, zone: ZoneId): Slot? {
+internal fun nextSlot(a: Alarm, g: Group?, now: Long, zone: ZoneId, skipped: List<Slot> = emptyList()): Slot? {
     if (!a.enabled || g?.enabled == false) return null
     val today = now.atZoneOf(zone).toLocalDate().toEpochDay()
     var day = if (a.days == 0) a.date else today - 1
@@ -216,7 +255,7 @@ internal fun nextSlot(a: Alarm, g: Group?, now: Long, zone: ZoneId): Slot? {
             day = end
             continue
         }
-        if (eligible(a, g, day)) {
+        if (eligible(a, g, day) && !(a.skipIfStopped && skipped.any { it.alarm == a.id && it.day == day })) {
             val time = occurrence(a, g, day, zone)
             val millis = time.toInstant().toEpochMilli()
             if (millis > now && time.toLocalDate().toEpochDay() != g?.mutedDay &&
@@ -230,14 +269,18 @@ internal fun nextSlot(a: Alarm, g: Group?, now: Long, zone: ZoneId): Slot? {
     return best
 }
 
-internal fun ClockData.updated(newBook: Book, now: Long, reset: Set<String> = emptySet()): ClockData {
+internal fun ClockData.updated(newBook: Book, now: Long, reset: Set<String> = emptySet(),
+    zone: ZoneId = ZoneId.systemDefault()): ClockData {
     fun keep(signal: Signal): Boolean {
         if (signal.timer) return true
         val a = newBook.alarm(signal.alarm) ?: return false
         // A consumed one-shot is disabled but its snooze is still valid.
         return signal.alarm !in reset && newBook.group(a.group)?.enabled != false
     }
-    return copy(book = newBook, naps = naps.filter(::keep), queue = queue.filter(::keep)).plan(now)
+    fun sameGroup(slot: Slot): Boolean = slot.alarm !in reset &&
+        book.alarm(slot.alarm)?.group == newBook.alarm(slot.alarm)?.group
+    return copy(book = newBook, naps = naps.filter(::keep), queue = queue.filter(::keep),
+        skipped = skipped.filter(::sameGroup), restored = restored.filter(::sameGroup)).plan(now, zone)
 }
 
 // Consume an entire delivery batch before computing tomorrow. Each signal keeps a
@@ -249,8 +292,7 @@ internal fun ClockData.collectDue(wall: Long, elapsed: Long, zone: ZoneId = Zone
         val slot = due[a.id] ?: return@map a
         val group = book.group(a.group)
         if (a.enabled && group?.enabled != false) {
-            ready += Signal(at = slot.at, alarm = a.id, group = a.group,
-                title = a.name.ifBlank { group?.name ?: "鬧鐘" }, tone = book.toneFor(a), vibrate = a.vibrate)
+            ready += book.signal(a, slot, uid())
         }
         a.copy(enabled = a.days != 0, lastDay = slot.day)
     }
@@ -266,7 +308,7 @@ internal fun ClockData.collectDue(wall: Long, elapsed: Long, zone: ZoneId = Zone
     return if (due.isEmpty()) result else result.plan(wall, zone)
 }
 
-internal enum class Answer { STOP, NAP, GROUP }
+internal enum class Answer { STOP, NAP, GROUP, TIMEOUT }
 
 internal fun ClockData.freshQueue(wall: Long, cold: Boolean): ClockData {
     if (!cold || queue.isEmpty()) return this
@@ -284,6 +326,12 @@ internal fun ClockData.restore(wall: Long, elapsed: Long, zoneChanged: Boolean, 
     return current.collectDue(wall, elapsed, zone).plan(wall, zone)
 }
 
+internal fun ClockData.restoreSkipped(slot: Slot, wall: Long, zone: ZoneId = ZoneId.systemDefault()): ClockData {
+    if (slot !in skipped || slot.at <= wall) return this
+    // Restoring this occurrence wins even if a second alarm is stopped before it rings.
+    return copy(skipped = skipped - slot, restored = restored + slot).plan(wall, zone)
+}
+
 internal fun ClockData.answer(key: String, action: Answer, wall: Long, zone: ZoneId = ZoneId.systemDefault()): ClockData {
     val head = queue.firstOrNull() ?: return this
     if (key != head.key) return this
@@ -291,6 +339,15 @@ internal fun ClockData.answer(key: String, action: Answer, wall: Long, zone: Zon
     if (action == Answer.NAP && !head.timer) {
         return copy(queue = rest, naps = naps + head.copy(key = uid(),
             at = wall + book.snooze * MINUTE, snoozed = true))
+    }
+    if (action == Answer.STOP && !head.timer && head.group.isNotBlank() && head.groupDay != 0L) {
+        // Do not touch queued rings, simultaneous slots or independent snoozes.
+        val group = book.group(head.group)
+        val linked = book.alarms.mapNotNull { a ->
+            if (a.group != head.group || a.id == head.alarm) null
+            else backupSlot(a, group, head.groupDay + a.carry, wall, zone)
+        }.filterNot { it in restored || it in skipped }
+        if (linked.isNotEmpty()) return copy(queue = rest, skipped = skipped + linked).plan(wall, zone)
     }
     if (action != Answer.GROUP || head.group.isBlank()) return copy(queue = rest)
     val today = wall.atZoneOf(zone).toLocalDate().toEpochDay()

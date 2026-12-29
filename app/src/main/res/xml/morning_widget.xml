@@ -5,5 +5,5 @@
     android:initialLayout="@layout/morning_widget"
     android:previewLayout="@layout/morning_widget"
     android:description="@string/widget_description"
-    android:updatePeriodMillis="1800000" android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="0" android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen" />

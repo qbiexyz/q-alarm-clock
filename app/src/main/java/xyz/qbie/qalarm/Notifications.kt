@@ -100,11 +100,18 @@ internal class ClockNotices(private val app: Context) {
             app.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false)
         val prefix = if (head.timer) "計時結束" else if (head.snoozed) "貪睡" else "鬧鐘"
         val extra = if (size > 1) "  ·  還有 ${size - 1} 個" else ""
+        val summary = "$prefix  ${head.at.atZoneOf().format(hm)}$extra"
         return NotificationCompat.Builder(app, RING_CHANNEL)
             .setSmallIcon(R.drawable.ic_alarm)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setContentTitle(head.title)
-            .setContentText("$prefix  ${head.at.atZoneOf().format(hm)}$extra")
+            .setContentText(head.note.ifBlank { summary })
+            .apply {
+                if (head.note.isNotBlank()) {
+                    setSubText(summary)
+                    setStyle(NotificationCompat.BigTextStyle().bigText(head.note))
+                }
+            }
             .setWhen(head.at)
             .setContentIntent(show)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

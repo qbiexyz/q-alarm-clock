@@ -232,6 +232,7 @@ class MainActivity : ComponentActivity() {
         // While visible, recover an overdue deadline even if the system did
         // not deliver its PendingIntent (for instance after changing a grant).
         val data = clock.state
+        if (data.skipped.any { it.at <= System.currentTimeMillis() }) clock.recover()
         val due = data.nextWall()?.let { it <= System.currentTimeMillis() - 1000 } == true ||
             data.nextTimer()?.let { it <= android.os.SystemClock.elapsedRealtime() - 1000 } == true
         if (due) {

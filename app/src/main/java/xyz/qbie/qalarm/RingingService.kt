@@ -47,7 +47,7 @@ class RingingService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "QAlarm:ring")
             .also { it.acquire(10 * MINUTE + 5_000) }
         handler.postDelayed({
-            if (clock.audible == head.key) startService(reply(head.key, Answer.STOP))
+            if (clock.audible == head.key) startService(reply(head.key, Answer.TIMEOUT))
         }, 10 * MINUTE)
         if (head.vibrate) runCatching {
             vibrator?.vibrate(

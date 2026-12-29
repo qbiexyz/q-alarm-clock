@@ -11,9 +11,10 @@ internal data class WeatherPlace(val name: String, val latitude: Double, val lon
     // Send only a coarse grid point. Do not include identifiers or the place name.
     val endpoint: String
         get() = "https://api.open-meteo.com/v1/forecast?latitude=${round(latitude * 20) / 20}" +
-            "&longitude=${round(longitude * 20) / 20}&timezone=auto&forecast_days=4&timeformat=unixtime" +
-            "&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability" +
-            "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code"
+            "&longitude=${round(longitude * 20) / 20}&timezone=auto&forecast_days=6&timeformat=unixtime" +
+            "&current=temperature_2m,apparent_temperature,weather_code,is_day" +
+            "&hourly=temperature_2m,weather_code,precipitation_probability,is_day" +
+            "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code,sunrise,sunset"
 }
 
 // Representative points for manual forecasts. Automatic forecasts use the device's
@@ -49,10 +50,15 @@ internal fun sky(code: Int?, day: Boolean = true) = when (code) {
 }
 
 @Serializable
-internal data class Hour(val time: Long, val temp: Int, val code: Int?, val rain: Int?)
+internal data class Hour(val time: Long, val temp: Int, val code: Int?, val rain: Int?, val daylight: Boolean? = null)
 
 @Serializable
-internal data class Day(val date: String, val high: Int, val low: Int, val code: Int?, val rain: Int?)
+internal data class Day(
+    val date: String, val high: Int, val low: Int, val code: Int?, val rain: Int?,
+    val sunrise: Long? = null, val sunset: Long? = null,
+)
+
+internal data class SolarEvent(val time: Long, val sunrise: Boolean)
 
 @Serializable
 internal data class Forecast(
@@ -64,34 +70,65 @@ internal data class Forecast(
     val daylight: Boolean,
     val hours: List<Hour>,
     val days: List<Day>,
+    val feelsLike: Int? = null,
+    // Pre-1.3 caches can still render offline while a full forecast is fetched.
+    val legacy: Boolean = true,
 ) {
     fun local(time: Long) = Instant.ofEpochSecond(time).atZone(ZoneId.of(zone))
+    fun updatedAt() = Instant.ofEpochSecond(updated).atZone(ZoneId.systemDefault()).format(hm)
     fun today(now: Long): Day? {
         if (now - updated !in 0L until 86400L) return null
         return days.firstOrNull()?.takeIf { it.date == local(now).toLocalDate().toString() }
     }
 
     fun remaining(now: Long): List<Hour> {
-        val date = today(now)?.date ?: return emptyList()
-        return hours.filter { it.time + 3600 > now && local(it.time).toLocalDate().toString() == date }
+        if (today(now) == null) return emptyList()
+        // The current reading already has its own panel. Do not fill missing hours
+        // with forecast points from outside the 24-hour window.
+        return hours.filter { it.time > now && it.time <= now + 86_400 }.take(24)
+    }
+
+    fun upcoming(now: Long): List<Day> = if (today(now) == null) emptyList() else days.drop(1).take(5)
+
+    fun solarEvents(now: Long): List<SolarEvent> {
+        if (today(now) == null) return emptyList()
+        return buildList {
+            for (day in days) {
+                day.sunrise?.let { if (it > now && it <= now + 86_400) add(SolarEvent(it, true)) }
+                day.sunset?.let { if (it > now && it <= now + 86_400) add(SolarEvent(it, false)) }
+            }
+        }.sortedBy { it.time }
     }
 
     fun stale(now: Long) = now - updated >= 7200L
+
+    fun refreshDue(now: Long): Boolean {
+        if (legacy || today(now) == null) return true
+        val interval = if (local(now).hour < 6) 7200L else 3600L
+        // Do not defer for another half-hour because a prior download took a
+        // few seconds or the system slightly coalesced adjacent runs.
+        return now - updated >= interval - 60
+    }
 }
 
 @Serializable
-private data class Conditions(val time: Long, val temperature_2m: Double, val weather_code: Int?, val is_day: Int)
+private data class Conditions(
+    val time: Long, val temperature_2m: Double, val weather_code: Int?, val is_day: Int,
+    val apparent_temperature: Double? = null,
+)
 
 @Serializable
 private data class Hourly(
     val time: List<Long>, val temperature_2m: List<Double?>,
     val weather_code: List<Int?>, val precipitation_probability: List<Int?>,
+    val is_day: List<Int?> = emptyList(),
 )
 
 @Serializable
 private data class Daily(
     val time: List<Long>, val temperature_2m_max: List<Double?>, val temperature_2m_min: List<Double?>,
     val weather_code: List<Int?>, val precipitation_probability_max: List<Int?>,
+    val sunrise: List<Long?> = emptyList(), val sunset: List<Long?> = emptyList(),
 )
 
 @Serializable
@@ -105,17 +142,28 @@ internal fun parseForecast(text: String, place: String, now: Long): Forecast {
     val (zone, current, hourly, daily) = weatherJson.decodeFromString<ForecastResponse>(text)
     val localZone = ZoneId.of(zone)
     require(now - current.time in -900L..5400L)
-    val days = daily.time.take(4).mapIndexedNotNull { i, time ->
+    // The service applies the offset at request time to every midnight. Advance
+    // the calendar date, not the number of elapsed hours, across DST changes.
+    val start = Instant.ofEpochSecond(daily.time.first()).atZone(localZone).toLocalDate()
+    val days = daily.time.take(6).mapIndexedNotNull { i, _ ->
         val high = daily.temperature_2m_max.getOrNull(i).degrees() ?: return@mapIndexedNotNull null
         val low = daily.temperature_2m_min.getOrNull(i).degrees() ?: return@mapIndexedNotNull null
-        val date = Instant.ofEpochSecond(time).atZone(localZone).toLocalDate()
+        val date = start.plusDays(i.toLong())
+        fun event(values: List<Long?>) = values.getOrNull(i)?.takeIf {
+            it > 0 && Instant.ofEpochSecond(it).atZone(localZone).toLocalDate() == date
+        }
         Day(date.toString(), high, low, daily.weather_code.getOrNull(i),
-            daily.precipitation_probability_max.getOrNull(i).chance())
+            daily.precipitation_probability_max.getOrNull(i).chance(), event(daily.sunrise), event(daily.sunset))
     }
-    val hours = hourly.time.take(26).mapIndexedNotNull { i, time ->
+    // Keep enough points for a rolling window even at 23:59 on a 25-hour day.
+    val hours = hourly.time.take(50).mapIndexedNotNull { i, time ->
+        if (time <= now) return@mapIndexedNotNull null
         val temp = hourly.temperature_2m.getOrNull(i).degrees() ?: return@mapIndexedNotNull null
-        Hour(time, temp, hourly.weather_code.getOrNull(i), hourly.precipitation_probability.getOrNull(i).chance())
+        val daylight = hourly.is_day.getOrNull(i)?.takeIf { it in 0..1 }?.let { it == 1 }
+        Hour(time, temp, hourly.weather_code.getOrNull(i), hourly.precipitation_probability.getOrNull(i).chance(),
+            daylight)
     }
     return Forecast(place, zone, now, requireNotNull(current.temperature_2m.degrees()), current.weather_code,
-        current.is_day == 1, hours, days).also { require(it.today(now) != null) }
+        current.is_day == 1, hours, days, current.apparent_temperature.degrees(), legacy = false)
+        .also { require(it.today(now) != null) }
 }

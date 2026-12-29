@@ -94,7 +94,10 @@ internal class ClockStore(private val app: Context) {
             scheduleFailed = runCatching { arm(next, replay) }.isFailure
         }
         runCatching { notices.refresh(old, next, force) }
-        if (force || old.nextWall() != next.nextWall()) runCatching { MorningWidget.render(app, next) }
+        if (force || old.nextWall() != next.nextWall() ||
+            (old.book != next.book && old.nextAlarm()?.title != next.nextAlarm()?.title)) {
+            runCatching { MorningWidget.render(app, next) }
+        }
         if (!delivering && audible.isNotBlank() && next.queue.firstOrNull()?.key != audible) {
             if (next.queue.isEmpty()) app.stopService(Intent(app, RingingService::class.java))
             else app.startService(Intent(app, RingingService::class.java).setAction(DUE))
@@ -121,6 +124,14 @@ internal class ClockStore(private val app: Context) {
         val wall = System.currentTimeMillis()
         val current = state.collectDue(wall, SystemClock.elapsedRealtime())
         save(current.updated(change(current.book), wall, reset))
+    }
+
+    fun restoreSkipped(slot: Slot): Boolean {
+        val now = System.currentTimeMillis()
+        val current = state.collectDue(now, SystemClock.elapsedRealtime())
+        val next = current.restoreSkipped(slot, now)
+        save(next)
+        return slot in next.restored && slot.at > now
     }
 
     fun changeWatch(watch: Watch) = save(state.copy(watch = watch))

@@ -38,7 +38,7 @@ internal fun repeatTitle(days: Int, taiwan: Boolean) = when {
     else -> "週" + weekNames.filterIndexed { i, _ -> days and (1 shl i) != 0 }.joinToString("、")
 }
 
-private fun remainingText(time: Long, now: Long): String {
+internal fun remainingText(time: Long, now: Long): String {
     val minutes = (time - now + MINUTE - 1) / MINUTE
     val parts = buildList {
         if (minutes >= 1440) add("${minutes / 1440} 天")
@@ -49,7 +49,8 @@ private fun remainingText(time: Long, now: Long): String {
 }
 
 @Composable
-private fun NextCard(time: Long?) {
+private fun NextCard(next: Signal?) {
+    val time = next?.at
     var now by remember(time) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(time) {
         while (time != null) {
@@ -62,7 +63,10 @@ private fun NextCard(time: Long?) {
         .padding(start = 22.dp, top = 20.dp, bottom = 20.dp, end = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1.4f)) {
-                Text("下一個鬧鐘", fontSize = 14.sp, color = dawn.primary, fontWeight = FontWeight.Medium)
+                val title = if (next?.snoozed == true) "貪睡" else "下一個鬧鐘"
+                val label = next?.title?.takeIf { it != "鬧鐘" }
+                Text(if (label == null) title else "$title · $label", fontSize = 14.sp, color = dawn.primary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                 if (time == null) {
                     Text("尚未設定", Modifier.padding(top = 6.dp), fontWeight = FontWeight.Medium,
                         autoSize = TextAutoSize.StepBased(16.sp, 24.sp), maxLines = 1)
@@ -75,6 +79,8 @@ private fun NextCard(time: Long?) {
             Sunrise(false, Modifier.weight(1f).height(76.dp))
         }
         if (time != null) {
+            if (next.note.isNotBlank()) Text(next.note, Modifier.padding(bottom = 4.dp, end = 10.dp),
+                fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(whenText(time).substringBefore(" ") + "  ·  " + remainingText(time, now),
                 color = dawn.onSurfaceVariant, fontSize = 13.sp, lineHeight = 20.sp,
                 style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Paragraph))
@@ -87,6 +93,8 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
     requireNotices: () -> Unit) {
     val data = store.state
     val book = data.book
+    var quickTime by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     var alarmId by rememberSaveable { mutableStateOf<String?>(null) }
     var initialGroup by rememberSaveable { mutableStateOf("") }
     var groupId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -109,7 +117,7 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
         LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxWidth(),
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item("next") { key(data.savedWall) { NextCard(data.nextWall()) } }
+            item("next") { key(data.savedWall) { NextCard(data.nextAlarm()) } }
             if (warning != null) item("alert") {
                 AlertRow(warning.message) { resolve(warning) }
             }
@@ -189,7 +197,11 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
                     Text("未分組", Modifier.padding(6.dp, 10.dp), fontWeight = FontWeight.SemiBold)
                 }
                 if (id !in folded) items(entries, key = { "alarm" + it.id }) { a ->
-                    AlarmCard(a, group, data.slots.firstOrNull { it.alarm == a.id }, today, { editAlarm(a.id) }) { on ->
+                    val skip = data.skipped.firstOrNull { it.alarm == a.id && it.at > System.currentTimeMillis() }
+                    AlarmCard(a, group, data.slots.firstOrNull { it.alarm == a.id }, today, skip,
+                        { editAlarm(a.id) }, { quickTime = a.id }, {
+                            if (skip != null && !store.restoreSkipped(skip)) context.message("時間已過或排程已變更")
+                        }) { on ->
                         store.changeBook(setOf(a.id)) { current ->
                             current.copy(alarms = current.alarms.map {
                                 if (it.id != a.id) it else if (on) it.rearmed() else it.copy(enabled = false)
@@ -197,6 +209,21 @@ internal fun AlarmPage(store: ClockStore, issues: List<SystemIssue>, resolve: (S
                         }
                         if (on) requireNotices()
                     }
+                }
+            }
+        }
+    }
+    quickTime?.let { id ->
+        book.alarm(id)?.let { alarm ->
+            AlarmDial(alarm, book.group(alarm.group), data.skipped, { quickTime = null }) { minute ->
+                quickTime = null
+                if (minute != alarm.minute) {
+                    store.changeBook { current ->
+                        current.copy(alarms = current.alarms.map { a ->
+                            if (a.id != id) a else a.withTime(minute, java.time.ZonedDateTime.now())
+                        })
+                    }
+                    if (alarm.enabled) requireNotices()
                 }
             }
         }
@@ -223,14 +250,15 @@ internal fun AlertRow(text: String, dismiss: Boolean = false, click: () -> Unit)
 }
 
 @Composable
-private fun AlarmCard(a: Alarm, group: Group?, slot: Slot?, today: Long, edit: () -> Unit, set: (Boolean) -> Unit) {
+private fun AlarmCard(a: Alarm, group: Group?, slot: Slot?, today: Long, skipped: Slot?,
+    edit: () -> Unit, changeTime: () -> Unit, restore: () -> Unit, set: (Boolean) -> Unit) {
     val time = clockText(a.minute)
     val enabled = a.enabled && group?.enabled != false
     val desc = buildList {
-        if (a.name.isNotBlank()) add(a.name)
+        if (a.skipIfStopped && group != null) add("備用")
         add(if (a.days != 0 && group?.taiwan == true && a.carry == 1) "台灣上班日隔天"
             else repeatTitle(a.days, group?.taiwan == true))
-        if (enabled) {
+        if (enabled && skipped == null) {
             if (slot == null) add("未排程")
             else if (a.days == 0 || slot.at.atZoneOf().format(hm) != time ||
                 a.rules.pauseTo >= today) add(whenText(slot.at, LocalDate.ofEpochDay(today)))
@@ -239,11 +267,24 @@ private fun AlarmCard(a: Alarm, group: Group?, slot: Slot?, today: Long, edit: (
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = dawn.surface) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable(onClick = edit).padding(vertical = 14.dp)
+            Column(Modifier.weight(1f).clickable(onClickLabel = "編輯鬧鐘", onClick = edit)
+                .padding(top = 6.dp, end = 8.dp, bottom = 12.dp)
                 .alpha(if (enabled) 1f else .72f)) {
-                Text(time, fontSize = 33.sp, lineHeight = 40.sp, fontWeight = FontWeight.Medium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(time, modifier = Modifier.clickable(onClickLabel = "調整時間", onClick = changeTime)
+                        .heightIn(min = 48.dp).padding(vertical = 4.dp), fontSize = 33.sp, lineHeight = 40.sp,
+                        fontWeight = FontWeight.Medium, maxLines = 1)
+                    if (a.name.isNotBlank()) Text(a.name, Modifier.padding(start = 12.dp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                }
+                if (a.note.isNotBlank()) Text(a.note, Modifier.padding(bottom = 3.dp),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 15.sp)
                 Text(desc, color = dawn.onSurfaceVariant, fontSize = 14.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (skipped != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("本次已略過", color = dawn.primary, fontSize = 14.sp)
+                    TextButton(restore) { Text("復原") }
+                }
             }
             Switch(a.enabled, set, Modifier.semantics { contentDescription = "開關$time 鬧鐘" },
                 enabled = group?.enabled != false)
