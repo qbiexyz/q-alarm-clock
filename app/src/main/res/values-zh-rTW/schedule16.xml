@@ -1,0 +1,31 @@
+<resources>
+    <string name="s16_fixed">固定時間</string>
+    <string name="s16_usual">平常 %1$s</string>
+    <string name="s16_after">後天</string>
+    <string name="s16_group_saved">已儲存群組</string>
+    <string name="s16_turn_off">關閉鬧鐘</string>
+    <string name="s16_turn_group">關閉群組</string>
+    <string name="s16_skip">只略過下一次</string>
+    <string name="s16_skip_group">只略過下一批</string>
+    <string name="s16_next">恢復響鈴 · %1$s</string>
+    <string name="s16_indefinite">持續關閉</string>
+    <string name="s16_indef_group">持續關閉整組</string>
+    <string name="s16_restore">恢復這次</string>
+    <string name="s16_restore_group">恢復整組</string>
+    <string name="s16_skipped">略過 %1$d 個</string>
+    <string name="s16_batch">整組略過 · %1$s</string>
+    <string name="s16_changed">僅此次調整 · 平常 %1$s</string>
+    <string name="s16_moved">這次改為 %1$s</string>
+    <string name="s16_recent">近期調整</string>
+    <string name="s16_show">顯示已略過</string>
+    <string name="s16_offlast">關閉的鬧鐘排最後</string>
+    <string name="s16_copy">複製群組</string>
+    <string name="s16_copy_hint">保留鈴聲及備用規則，新群組預設關閉。</string>
+    <string name="s16_copy_name">%1$s 副本</string>
+    <string name="s16_copy_done">已複製群組 · 預設關閉</string>
+    <string name="s16_up">群組上移</string>
+    <string name="s16_down">群組下移</string>
+    <string name="s16_empty">沒有待處理的調整</string>
+    <string name="s16_restored">已恢復排程</string>
+    <string name="s16_moved_group">%1$s · 整組調整</string>
+</resources>

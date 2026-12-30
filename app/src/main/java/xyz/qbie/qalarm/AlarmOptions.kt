@@ -1,6 +1,7 @@
 package xyz.qbie.qalarm
 
 import android.os.SystemClock
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -49,7 +50,7 @@ internal fun Signal.stillRings(from: Long): String =
 
 @Composable
 internal fun AlarmOptions(store: ClockStore, id: String, close: () -> Unit, requireNotices: () -> Unit,
-    duplicate: (String) -> Unit) {
+    issues: List<SystemIssue>, resolve: (SystemIssue) -> Unit, duplicate: (String) -> Unit) {
     val data = store.state
     val alarm = data.book.alarm(id)
     val tools = id.isEmpty()
@@ -59,7 +60,9 @@ internal fun AlarmOptions(store: ClockStore, id: String, close: () -> Unit, requ
     var selected by remember { mutableStateOf<Signal?>(null) }
     val target = selected
     when {
-        page == "agenda" -> Agenda(data, close)
+        page == "agenda" -> Agenda(store, close, requireNotices)
+        page == "check" -> BedtimeCheck(store, issues, resolve, close)
+        page == "history" -> AlarmHistory(close)
         page == "nap" -> NapPicker { minutes ->
             close()
             if (minutes != null) {
@@ -108,6 +111,9 @@ internal fun AlarmOptions(store: ClockStore, id: String, close: () -> Unit, requ
                         }
                         OptionRow(tr(R.string.q15_nap)) { page = "nap" }
                         OptionRow(tr(R.string.q15_agenda)) { page = "agenda" }
+                        OptionRow(tr(R.string.check16_bedtime)) { page = "check" }
+                        OptionRow(tr(R.string.check16_history)) { page = "history" }
+                        ToggleRow(tr(R.string.s16_offlast), store.offLast) { store.sortOffLast(it) }
                     } else if (alarm != null) {
                         if (current != null) OptionRow(tr(R.string.skip_once)) { selected = current; page = "skip" }
                         if (data.book.alarms.size < ALARM_LIMIT) OptionRow(tr(R.string.q15_copy)) {
@@ -140,11 +146,25 @@ private fun NapPicker(pick: (Int?) -> Unit) {
 }
 
 @Composable
-private fun Agenda(data: ClockData, close: () -> Unit) {
+private fun Agenda(store: ClockStore, close: () -> Unit, requireNotices: () -> Unit) {
+    val data = store.state
+    var showSkipped by rememberSaveable { mutableStateOf(false) }
+    var edit by remember { mutableStateOf<Slot?>(null) }
+    edit?.let { slot ->
+        data.book.alarm(slot.alarm)?.let { a ->
+            QuickEdit(store, a, { edit = null }, requireNotices, slot)
+            return
+        }
+    }
     var tomorrow by rememberSaveable { mutableStateOf(false) }
     val today = LocalDate.now()
-    val dates = remember(data, today) {
-        data.agenda(System.currentTimeMillis()).groupBy { it.at.atZoneOf().toLocalDate() }
+    val pending = remember(data, today) { data.adjustments(System.currentTimeMillis()).filter { it.skipping } }
+    val hidden = remember(pending) { pending.flatMap { c -> c.entries.map { it to c } }.toMap() }
+    val dates = remember(data, today, showSkipped) {
+        val extra = if (showSkipped) hidden.keys.filter {
+            it.at.atZoneOf().toLocalDate() < today.plusDays(7)
+        }.mapNotNull(data::signalFor) else emptyList()
+        (data.agenda(System.currentTimeMillis()) + extra).sortedBy { it.at }.groupBy { it.at.atZoneOf().toLocalDate() }
     }
     val days = dates.filterKeys { !tomorrow || it == today.plusDays(1) }
     AlertDialog(onDismissRequest = close, title = { Text(tr(R.string.q15_agenda)) }, text = {
@@ -153,6 +173,7 @@ private fun Agenda(data: ClockData, close: () -> Unit) {
                 FilterChip(!tomorrow, { tomorrow = false }, { Text(tr(R.string.q15_weekly)) })
                 FilterChip(tomorrow, { tomorrow = true }, { Text(tr(R.string.tomorrow)) })
             }
+            if (hidden.isNotEmpty()) ToggleRow(tr(R.string.s16_show), showSkipped) { showSkipped = it }
             if (days.isEmpty()) Text(tr(R.string.q15_no_schedule), Modifier.padding(vertical = 24.dp))
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 for ((day, rows) in days) {
@@ -161,20 +182,36 @@ private fun Agenda(data: ClockData, close: () -> Unit) {
                     items(rows) { s ->
                         val a = data.book.alarm(s.alarm)
                         val source = s.groupDay + (a?.carry ?: 0)
+                        val omitted = if (s.snoozed) null else hidden.entries.firstOrNull {
+                            it.key.alarm == s.alarm && it.key.at == s.at && it.key.day == source
+                        }?.value
                         val status = when {
+                            omitted != null -> tr(R.string.skip)
                             s.alarm.isBlank() -> null
                             s.snoozed -> tr(R.string.snooze)
                             data.restored.any { it.alarm == s.alarm && it.day == source } -> tr(R.string.q15_restored)
                             a?.skipIfStopped == true -> tr(R.string.backup)
-                            a?.rules?.moveDay == source || data.book.group(s.group)?.rules?.moveDay == s.groupDay ->
+                            a?.rules?.offset(source) != null || data.book.group(s.group)?.rules?.offset(s.groupDay) != null ->
                                 tr(R.string.q15_shifted)
                             else -> null
                         }
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(s.at.atZoneOf().format(hm), color = dawn.onSurface, fontSize = 16.sp)
+                        val interactive = if (a == null || s.snoozed || omitted != null) Modifier
+                            else Modifier.clickable(onClickLabel = tr(R.string.change_time)) {
+                                edit = Slot(a.id, source, s.at)
+                            }
+                        Row(Modifier.fillMaxWidth().then(interactive).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(s.at.atZoneOf().format(hm), color = if (omitted != null) dawn.primary else dawn.onSurface,
+                                fontSize = 16.sp, textDecoration = if (omitted == null) null else
+                                    androidx.compose.ui.text.style.TextDecoration.LineThrough)
                             Text(listOfNotNull(s.displayTitle, status).distinct().joinToString(" · "),
                                 Modifier.weight(1f).padding(start = 16.dp), color = dawn.onSurfaceVariant,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            val showRestore = omitted != null && (!omitted.group || omitted.entries.firstOrNull {
+                                it.at.atZoneOf().toLocalDate() == day
+                            }?.alarm == s.alarm)
+                            if (showRestore) TextButton({ store.cancelAdjustment(omitted) }) {
+                                Text(tr(if (omitted.group) R.string.s16_restore_group else R.string.s16_restore))
+                            }
                         }
                     }
                 }

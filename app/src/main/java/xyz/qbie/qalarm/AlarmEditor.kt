@@ -95,6 +95,8 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
         old ?: template?.duplicate(ZonedDateTime.now()) ?: Alarm(minute = 420, group = initialGroup,
             days = if (book.group(initialGroup)?.taiwan == true) MON_FRI else 0)
     }
+    val initialItem by formState { item }
+    var skipDay by rememberSaveable { mutableLongStateOf(0L) }
     var time by rememberSaveable { mutableIntStateOf(item.minute) }
     var explicitDate by rememberSaveable { mutableLongStateOf(if (template != null) item.date else 0L) }
     var enable by rememberSaveable { mutableStateOf(false) }
@@ -140,7 +142,12 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
                         val edited = if (changedTime || enable) ready
                             else ready.copy(enabled = existing.enabled, lastDay = existing.lastDay)
                         val updated = (change ?: TimeChange(edited, null)).applyTo(b, together)
-                        currentData.updated(updated, wall)
+                        if (!currentData.canClearMoves(updated, wall)) return@action null
+                        val scheduled = currentData.updated(updated, wall)
+                        if (skipDay == 0L) scheduled else {
+                            val s = scheduled.slots.firstOrNull { it.alarm == ready.id } ?: return@action null
+                            if (s.day != skipDay) null else scheduled.skipDate(s, wall)
+                        }
                     }
                 }
             }
@@ -150,10 +157,14 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
         }
     }
     val save: () -> Unit = {
-        val change = if (changedTime && old != null) store.state.timeChange(ready, false, ZonedDateTime.now()) else null
+        val moved = old != null && old.rules.shifts() != ready.rules.shifts()
+        val change = if (old != null && (changedTime || moved) && skipDay == 0L)
+            store.state.timeChange(ready, !changedTime, ZonedDateTime.now()) else null
         if (change != null && change.early.isNotEmpty()) review = change else commit(change, false)
     }
-    Editor(if (old == null) tr(R.string.add_alarm) else tr(R.string.edit_alarm), valid, close, save) {
+    val dirty = skipDay != 0L || item != initialItem || enable || time != initialItem.minute || multiple ||
+        explicitDate != (if (template != null) initialItem.date else 0L)
+    Editor(if (old == null) tr(R.string.add_alarm) else tr(R.string.edit_alarm), valid, close, save, dirty) {
         Row(Modifier.fillMaxWidth().clickable { mode = "time" }.padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             Text(clockText(time), fontSize = if (is24h) 52.sp else 40.sp, lineHeight = 62.sp, fontWeight = FontWeight.Medium,
@@ -164,6 +175,14 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
         if (old?.enabled == false) ToggleRow(tr(R.string.q15_enable), enable) { enable = it }
         if (group?.enabled == false) Text(tr(R.string.group_off), color = dawn.primary)
         RepeatPicker(item.days, group?.taiwan == true) { item = item.copy(days = it) }
+        if (item.days == 0) {
+            val today = LocalDate.now().toEpochDay()
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (i in 1..2) FilterChip(date == today + i, { explicitDate = today + i }, {
+                    Text(tr(if (i == 1) R.string.tomorrow else R.string.s16_after))
+                })
+            }
+        }
         Panel {
             if (item.days == 0) DateRow(tr(R.string.date), date) { explicitDate = it }
             OptionRow(tr(R.string.group), group?.name ?: tr(R.string.ungrouped)) { mode = "groups" }
@@ -204,7 +223,9 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
             ToggleRow(tr(R.string.vibrate), item.vibrate) { item = item.copy(vibrate = it) }
         }
         if (old != null) {
-            RuleFields(item.rules, preview, item.days != 0) { item = item.copy(rules = it) }
+            RuleFields(item.rules, preview, item.days != 0,
+                if (item.days != 0 && ready.enabled && group?.enabled != false) ({ skipDay = it }) else null,
+                skipDay != 0L) { item = item.copy(rules = it) }
             TextButton({ mode = "delete" }, Modifier.fillMaxWidth()) { Text(tr(R.string.delete_alarm), color = dawn.error) }
         }
     }
@@ -239,6 +260,8 @@ internal fun AlarmEditor(store: ClockStore, old: Alarm?, initialGroup: String, c
 internal fun GroupEditor(store: ClockStore, old: Group?, close: () -> Unit, saved: (String?) -> Unit) {
     val book = store.state.book
     var group by formState { old ?: Group(name = "") }
+    val initialGroup by formState { group }
+    var skipDay by rememberSaveable { mutableLongStateOf(0L) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     val entries = book.alarms.filter { it.group == group.id }
     val next = entries.mapNotNull {
@@ -248,13 +271,22 @@ internal fun GroupEditor(store: ClockStore, old: Group?, close: () -> Unit, save
     val duplicate = book.groups.any { it.id != group.id && it.name == group.name.trim() }
     val save: () -> Unit = {
         val ready = group.copy(name = group.name.trim())
-        store.changeBook { b ->
-            b.copy(groups = if (old == null) b.groups + ready else b.groups.map { if (it.id == ready.id) ready else it })
+        store.action(tr(R.string.s16_group_saved)) { data, wall ->
+            val b = data.book
+            val changed = b.copy(groups = if (old == null) b.groups + ready else b.groups.map { if (it.id == ready.id) ready else it })
+            if (!data.canClearMoves(changed, wall)) return@action null
+            val planned = data.updated(changed, wall)
+            if (skipDay == 0L) planned else {
+                val batch = planned.nextBatch(ready.id, wall)
+                val first = batch.firstOrNull() ?: return@action null
+                if (first.day - requireNotNull(b.alarm(first.alarm)).carry != skipDay) null
+                else planned.skipBatch(ready.id, batch, wall)
+            }
         }
         close()
         saved(if (old == null && book.alarms.size < ALARM_LIMIT) ready.id else null)
     }
-    Editor(if (old == null) tr(R.string.add_group) else tr(R.string.edit_group), group.name.isNotBlank() && !duplicate, close, save) {
+    Editor(if (old == null) tr(R.string.add_group) else tr(R.string.edit_group), group.name.isNotBlank() && !duplicate, close, save, group != initialGroup || skipDay != 0L) {
         OutlinedTextField(group.name, { group = group.copy(name = it.take(40)) }, Modifier.fillMaxWidth(),
             label = { Text(tr(R.string.group_name)) }, singleLine = true, shape = RoundedCornerShape(16.dp))
         if (duplicate) Text(tr(R.string.group_duplicate), color = dawn.error)
@@ -264,8 +296,10 @@ internal fun GroupEditor(store: ClockStore, old: Group?, close: () -> Unit, save
         }
         if (group.taiwan) Text(tr(R.string.calendar_rules), fontSize = 14.sp,
             color = dawn.onSurfaceVariant)
-        RuleFields(group.rules, next, true) { group = group.copy(rules = it) }
+        RuleFields(group.rules, next, true, if (group.enabled) ({ skipDay = it }) else null,
+            skipDay != 0L) { group = group.copy(rules = it) }
         if (group.mutedDay == today) TextButton({ group = group.copy(mutedDay = 0) }) { Text(tr(R.string.unmute_today)) }
+        if (old != null && group == initialGroup && skipDay == 0L) GroupCopy(store, old, close)
         if (old != null) TextButton({ deleting = true }, Modifier.fillMaxWidth()) {
             Text(tr(R.string.delete_group), color = dawn.error)
         }

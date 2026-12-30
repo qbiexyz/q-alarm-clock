@@ -91,16 +91,21 @@ internal fun Editor(
     enabled: Boolean,
     dismiss: () -> Unit,
     save: () -> Unit,
+    dirty: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    val exit: () -> Unit = {
+        if (dirty) confirmDiscard = true else dismiss()
+    }
+    Dialog(onDismissRequest = exit, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false
     )) {
         Surface(Modifier.fillMaxSize(), color = dawn.background) {
             Column(Modifier.safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.widthIn(max = 580.dp).fillMaxWidth().padding(10.dp, 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(dismiss) { Icon(Icons.Rounded.Close, tr(R.string.cancel)) }
+                    IconButton(exit) { Icon(Icons.Rounded.Close, tr(R.string.cancel)) }
                     Text(title, Modifier.weight(1f).semantics { heading() },
                         fontWeight = FontWeight.SemiBold, fontSize = 21.sp)
                     TextButton(save, enabled = enabled) { Text(tr(R.string.save), fontSize = 17.sp) }
@@ -109,6 +114,23 @@ internal fun Editor(
                     .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
             }
+        }
+        if (confirmDiscard) {
+            val keepEditing = { confirmDiscard = false }
+            AlertDialog(onDismissRequest = keepEditing,
+                title = { Text(tr(R.string.check16_discard_title)) },
+                confirmButton = {
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        Button({
+                            keepEditing()
+                            save()
+                        }, Modifier.fillMaxWidth(), enabled = enabled) { Text(tr(R.string.check16_save)) }
+                        TextButton(keepEditing, Modifier.fillMaxWidth()) { Text(tr(R.string.check16_keep)) }
+                        TextButton(dismiss, Modifier.fillMaxWidth()) {
+                            Text(tr(R.string.check16_discard), color = dawn.error)
+                        }
+                    }
+                })
         }
     }
 }

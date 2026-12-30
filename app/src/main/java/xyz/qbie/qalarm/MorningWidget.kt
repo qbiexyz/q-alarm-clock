@@ -49,6 +49,16 @@ internal class WidgetSize(val width: Int, val height: Int) {
     val bodyHeight = minOf(height, (width * 0.74f).toInt().coerceIn(140, 240))
 }
 
+// Only the visible alarm title belongs on the home screen, never its note.
+internal data class WidgetAlarm(val time: String, val title: String, val adjustment: String?) {
+    fun line(size: WidgetSize, genericTitle: String): String? = when {
+        !size.alarm -> null
+        adjustment == null -> "$time · ${if (size.place) title else genericTitle}"
+        !size.place -> "$time · $adjustment"
+        else -> "$time · $adjustment · $title"
+    }
+}
+
 internal enum class WidgetForecast { CURRENT, UPDATING, FAILED, STALE, NO_TODAY, EMPTY }
 
 // The small weather row cannot show both an old reading and an explanation.
@@ -84,9 +94,16 @@ class MorningWidget : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(context) ?: return
             val targets = ids ?: manager.getAppWidgetIds(ComponentName(context, MorningWidget::class.java))
             if (targets.isEmpty()) return
+            // All launcher sizes share the same occurrence and adjustment lookup.
+            val next = if (context.unlocked() && context.weather.showAlarm) {
+                data.nextAlarm()?.let {
+                    val adjusted = data.hasUpcomingChanges(System.currentTimeMillis())
+                    WidgetAlarm(whenText(it.at), it.displayTitle, if (adjusted) tr(R.string.weather16_adjusted) else null)
+                }
+            } else null
             for (id in targets) {
                 val bounds = options ?: manager.getAppWidgetOptions(id)
-                fun view(width: Int, height: Int) = layout(context, data,
+                fun view(width: Int, height: Int) = layout(context, next,
                     WidgetSize(width.takeIf { it > 0 } ?: 300, height.takeIf { it > 0 } ?: 150))
                 val sizes = bounds.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
                     .orEmpty().filter { it.width > 0 && it.height > 0 }.distinct()
@@ -106,7 +123,7 @@ class MorningWidget : AppWidgetProvider() {
             }
         }
 
-        private fun layout(context: Context, data: ClockData, size: WidgetSize): RemoteViews {
+        private fun layout(context: Context, alarm: WidgetAlarm?, size: WidgetSize): RemoteViews {
             val weather = if (context.unlocked()) context.weather else null
             val now = Instant.now().epochSecond
             val cached = weather?.forecast
@@ -114,10 +131,7 @@ class MorningWidget : AppWidgetProvider() {
             val forecast = cached?.takeIf { status == WidgetForecast.CURRENT }
             val rain = forecast?.today(now)?.rain?.takeIf { size.rain }
             val sky = forecast?.let { sky(it.code, it.daylight) }
-            val next = data.nextAlarm()?.takeIf { weather?.showAlarm == true && size.alarm }?.let {
-                val name = if (size.place) it.displayTitle else tr(R.string.alarm)
-                "${whenText(it.at)} · $name"
-            }
+            val next = alarm?.line(size, tr(R.string.alarm))
             val label = when {
                 weather == null -> tr(R.string.unlock_weather)
                 weather.selected.isBlank() -> tr(if (size.place) R.string.widget_weather else R.string.set_up)

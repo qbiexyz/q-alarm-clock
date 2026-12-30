@@ -1,3 +1,32 @@
+# Q Dawn 1.6.0 · Q晨響驗證紀錄
+
+[English](../README.md) · [繁體中文](../README.zh-TW.md) · [Speaker compatibility / 外放相容性](../COMPATIBILITY.md)
+
+## Android 17 · API 37
+
+We tested signed release builds on a 360 dp Android 17 emulator in English (12-hour clock) and Traditional Chinese (24-hour clock), using synthetic alarms and the built-in sound.
+
+- Upgraded from v1.5.0. All four disabled alarms kept their state and notes. After a single skip, the restore action remained available across a cold start.
+- Moved a 7 AM alarm by 15 minutes with both backups. Skipping and restoring preserved the new time. In a separate 7:20 test, restoring a skip returned to 7:20. Cancelling the temporary change then restored 7 AM.
+- Checked the batch preview with 7:00, 7:05, 7:10 and a separate 7:30 reminder. Skipped the batch and restored it from the list and the seven-day view. Changed one date and checked that the following day retained its usual time.
+- Checked the unsaved editor prompt, bedtime review, local history, lap copying, two named five-minute timer presets, copying a world time conversion and hourly forecasts. A duplicated group started off. Reordered two groups and two cities by long press and drag, then reopened the app to verify both orders.
+- Started scheduled alarms on the locked emulator in both languages. Android reported an active `USAGE_ALARM` player and the phone speaker. Volume up and volume down stopped the alarm, left the 30-minute reminder scheduled and skipped two backups. Checked the recorded dismissal method.
+- Checked the group sheet at 130% font size. Tested **Keep off** and **Keep group off**. Enabling a group again rearmed the pending backups. The pinned widget showed **Adjusted** when enabled, without the alarm note.
+- 163 unit tests passed, including overnight groups, partial restoration, workday overrides, edits after the original time and backup round trips. Debug and release lint were clean. Both languages have 516 matching string keys and format parameters. No new permission or library was added.
+
+This emulator does not establish audible volume or routing with Bluetooth headphones. System processes logged timeouts during startup under load. No Q Dawn crash or ANR was observed in the test logs. See [device checks](../COMPATIBILITY.md) for physical-device results.
+
+## 繁中摘要
+
+- 使用 Android 17 模擬器反覆測試繁中 24 小時制與英文 12 小時制。從 v1.5.0 升級後，四顆測試鬧鐘仍維持關閉，備註保留。略過後重開 App 仍可復原。
+- 驗證 07:00 改到 07:20，略過後按「恢復這次」回到 07:20，再按「取消調整」回到 07:00。整批預覽包含出門提醒，也能從「未來七天」恢復整批。只改一天不影響隔天。
+- 檢查離開編輯時的提示、睡前排程、鬧鐘紀錄、分圈複製、同時長的具名常用計時、時間換算複製與逐時預報。複製群組預設關閉。群組、城市長按拖曳後，重開 App 維持排序。兩種語言都測過鎖屏響鈴和音量鍵停止，兩顆備用鬧鐘略過，出門提醒保留。
+- 英文群組選單在 130% 字體仍可操作。單顆與整組均測過持續關閉及重新開啟。整組關閉再開啟後，未到時的備用鬧鐘重新排入。開啟小工具的鬧鐘列會標示調整，未顯示備註。
+- 163 項單元測試通過，兩種建置的 lint 均無警告或錯誤。中英文各 516 個字串，格式參數一致。沒有增加權限或相依套件。
+- 模擬器啟動時曾出現系統程序逾時，測試紀錄未見 Q晨響當機或無回應。Android 回報使用手機喇叭，實際音量及 HyperOS 連接藍牙時的外放仍需實機確認。
+
+---
+
 # Q Dawn 1.5.0 · Q晨響驗證紀錄
 
 [English](../README.md) · [繁體中文](../README.zh-TW.md) · [Speaker compatibility / 外放相容性](../COMPATIBILITY.md)

@@ -165,11 +165,11 @@ class MainActivity : ComponentActivity() {
                                         clock.changeWatch(it)
                                         if (it.start != 0L) requireNotices()
                                     }
-                                    2 -> TimerPage(data.timers, data.book.presets,
+                                    2 -> TimerPage(data.timers, data.book.timerPresets(),
                                         SystemIssue.EXACT !in issues && SystemIssue.SCHEDULE !in issues, {
                                         clock.changeTimers(data.timers, it)
                                         if (it.any { timer -> timer.end > 0L }) requireNotices()
-                                    }) { presets -> clock.changeBook { it.copy(presets = presets) } }
+                                    }) { presets -> clock.changeBook { it.withTimerPresets(presets) } }
                                     3 -> WorldClock(data.book.cities) { cities ->
                                         clock.changeBook { it.copy(cities = cities) }
                                     }

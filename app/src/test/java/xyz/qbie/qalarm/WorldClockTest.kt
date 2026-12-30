@@ -64,6 +64,28 @@ class WorldClockTest {
         assertEquals(cities, moveWorldCity(moved, 1, -1))
         assertEquals(cities, moveWorldCity(cities, 0, -1))
         assertEquals(cities, moveWorldCity(cities, 2, 1))
+        val dragged = moveWorldCity(cities, 0, 2)
+        assertEquals(listOf("Asia/Taipei", "Asia/Tokyo", "Europe/London"), dragged)
+        assertEquals(cities, moveWorldCity(dragged, 2, -2))
+        assertSame(cities, moveWorldCity(cities, 1, 0))
+        assertSame(cities, moveWorldCity(cities, -1, 2))
+        assertEquals(dragged, importSettings(Book(cities = dragged).exportSettings()).cities)
+    }
+
+    @Test fun copyConversionUsesSourceThenLocalThenSavedOrderWithNoDuplicateAliases() {
+        val instant = Instant.parse("2026-01-01T00:00:00Z")
+        val rows = worldReport(instant, "America/St_Johns", "Asia/Taipei",
+            listOf("Asia/Kathmandu", "Asia/Taipei", "Asia/Katmandu", "America/St_Johns", "Asia/Shanghai"),
+            canonical = { if (it == "Asia/Katmandu") "Asia/Kathmandu" else it },
+            name = { it.substringAfter('/') }, english = true, format = timeFormat(full = false, english = true))
+        assertEquals(listOf(
+            "St_Johns · Wed, Dec 31, 2025  8:30 PM (UTC-03:30)",
+            "Taipei · Thu, Jan 1, 2026  8:00 AM (UTC+08:00)",
+            "Kathmandu · Thu, Jan 1, 2026  5:45 AM (UTC+05:45)",
+            "Shanghai · Thu, Jan 1, 2026  8:00 AM (UTC+08:00)",
+        ), rows.lines())
+        assertEquals("台北 · 2026/1/1 週四  08:00 (UTC+08:00)",
+            worldReport(instant, "Asia/Taipei", "Asia/Taipei", emptyList(), { it }, { "台北" }))
     }
 
     @Test fun arbitraryDateKeepsYearBoundaryAndDisplaysFractionalOffsets() {
@@ -109,5 +131,8 @@ class WorldClockTest {
         assertFalse(isSummerTime(choices.last().atZone(ny)))
         assertEquals("01:30", worldTime(choices.first().atZone(ny)))
         assertEquals("01:30", worldTime(choices.last().atZone(ny)))
+        val copies = choices.map { worldReport(it, ny.id, ny.id, emptyList(), { key -> key }, { "紐約" }) }
+        assertTrue(copies.first().endsWith("01:30 (UTC-04:00)"))
+        assertTrue(copies.last().endsWith("01:30 (UTC-05:00)"))
     }
 }

@@ -153,9 +153,6 @@
     <string name="edit_next">Edit next alarm only</string>
     <string name="vacation">Vacation mode</string>
     <string name="exceptions">Date exceptions</string>
-    <string name="minutes">Minutes</string>
-    <string name="adjusted">New time: %1$s</string>
-    <string name="choose_future">Choose a later time</string>
     <string name="skip_once">Skip once</string>
     <string name="clear_change">Reset change</string>
     <string name="start">Start</string>

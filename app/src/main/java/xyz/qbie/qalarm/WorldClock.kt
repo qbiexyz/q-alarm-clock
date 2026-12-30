@@ -26,7 +26,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -93,14 +95,13 @@ internal fun WorldClock(cities: List<String>, onCities: (List<String>) -> Unit) 
     val selected = remember(cities) { cities.map(::city) }
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(), state = list,
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 24.dp),
-        ) {
+        ReorderableCityList(list, cities, onCities, ::cityName) { rowModifier ->
             item {
                 LocalClock(
                     local, localCity, if (preview != null) cityName(base) else null,
-                    onEdit = { editing = zone.id }, onReset = { preview = null },
+                    onEdit = { editing = if (preview != null) base else zone.id },
+                    onReset = { preview = null },
+                    copyText = { worldReport(instant, base, zone.id, cities, ::zoneKey, ::cityName) },
                 )
             }
             item {
@@ -108,8 +109,13 @@ internal fun WorldClock(cities: List<String>, onCities: (List<String>) -> Unit) 
                     Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(tr(R.string.tools14_cities), Modifier.weight(1f), fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold)
+                    Column(Modifier.weight(1f)) {
+                        Text(tr(R.string.tools14_cities), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        if (selected.size > 1) {
+                            Text(tr(R.string.tools16_reorder), color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     FilledTonalButton(onClick = { adding = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("＋", fontSize = 19.sp)
                         Spacer(Modifier.width(5.dp))
@@ -124,6 +130,7 @@ internal fun WorldClock(cities: List<String>, onCities: (List<String>) -> Unit) 
                 CityRow(
                     city, instant.atZone(ZoneId.of(city.id)), local,
                     first = index == 0, last = index == selected.lastIndex,
+                    modifier = rowModifier(index),
                     onEdit = { editing = city.id },
                     onMove = { step -> onCities(moveWorldCity(cities, index, step)) },
                     onRemove = {
@@ -167,6 +174,7 @@ private fun LocalClock(
     source: String?,
     onEdit: () -> Unit,
     onReset: () -> Unit,
+    copyText: () -> String,
 ) {
     val colors = MaterialTheme.colorScheme
     val sun = colors.primary
@@ -200,6 +208,7 @@ private fun LocalClock(
             if (source != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr(R.string.tools14_reference, source), Modifier.weight(1f), color = sun)
+                    CopyClockButton(tr(R.string.tools16_copy_conversion), copyText)
                     TextButton(onClick = onEdit) { Text(tr(R.string.tools14_convert_time)) }
                 }
             }
@@ -210,15 +219,21 @@ private fun LocalClock(
 @Composable
 private fun CityRow(
     city: WorldCity, time: ZonedDateTime, local: ZonedDateTime, first: Boolean, last: Boolean,
-    onEdit: () -> Unit, onMove: (Int) -> Unit, onRemove: () -> Unit,
+    modifier: Modifier, onEdit: () -> Unit, onMove: (Int) -> Unit, onRemove: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val day = dayLabel(worldDay(time, local))
     val largeType = LocalDensity.current.fontScale > (if (is24h) 1.3f else 1.1f)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f).clickable(onClickLabel = tr(R.string.tools14_convert_time), onClick = onEdit)
+                .semantics {
+                    customActions = buildList {
+                        if (!first) add(CustomAccessibilityAction(tr(R.string.tools14_up)) { onMove(-1); true })
+                        if (!last) add(CustomAccessibilityAction(tr(R.string.tools14_down)) { onMove(1); true })
+                    }
+                }
                 .padding(vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

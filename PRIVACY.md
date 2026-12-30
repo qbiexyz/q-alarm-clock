@@ -1,6 +1,6 @@
 # Privacy · 隱私說明
 
-Q Dawn / Q晨響 v1.5.0 · [繁體中文](#繁體中文) · [English overview](README.md) · [繁中介紹](README.zh-TW.md)
+Q Dawn / Q晨響 v1.6.0 · [繁體中文](#繁體中文) · [English overview](README.md) · [繁中介紹](README.zh-TW.md)
 
 ## English
 
@@ -9,6 +9,7 @@ Q Dawn / Q晨響 v1.5.0 · [繁體中文](#繁體中文) · [English overview](R
 ### On your phone
 
 - The app saves alarm groups, names, notes, schedules, tone references, world clock cities, timer and stopwatch state, settings and the last speaker test result locally. Android device-protected storage lets the alarm service read its schedule before the first unlock after a reboot. The app excludes its preferences from Android cloud backup and device transfer.
+- Alarm history stores local timestamps, alarm names, actions and the audio output reported by Android. It excludes notes and recordings. The app prunes entries older than 30 days at launch and when accessing history. You can clear history in the app. It is separate from exported settings and excluded from backup. Copying laps or a time conversion writes the selected text to the Android clipboard.
 - Alarm names and notes can appear on the lock screen and in notifications. The widget can show a place and the next alarm name. It omits the alarm note.
 - Android’s file picker grants access to a tone you choose. The app does not request the microphone, Bluetooth scanning or access to the whole audio library.
 - **Export settings** writes a plain JSON file to the destination you choose. It can contain names, notes, schedules, world clock cities, timer presets and sound file references. It excludes audio files, file permissions, weather locations and running sessions. A cloud file provider may sync your export. Keep it private and reselect tones after a device change.
@@ -38,6 +39,7 @@ You can delete individual alarms in the app. Clearing app storage erases local s
 
 ### 手機裡的資料
 
+- 鬧鐘紀錄只存在手機，包含時間、鬧鐘名稱、操作及系統回報的音訊輸出。紀錄不含備註、錄音，不會匯出或備份。啟動或讀寫紀錄時清除超過 30 天的項目，也可自行清除。手動複製分圈或時間換算結果時會將文字放到 Android 剪貼簿。
 - 鬧鐘群組、名稱、備註、排程、鈴聲檔案位置、世界時鐘城市、倒數與碼錶狀態、偏好設定及最近一次外放測試結果都保存在裝置內。鬧鐘資料使用 Android 裝置保護儲存空間，重開機後首次解鎖前仍能讀取排程。App 偏好設定已排除於 Android 雲端備份與裝置移轉之外。
 - 鬧鐘名稱與備註可能出現在鎖屏和通知。桌面小工具可顯示地點和下一個鬧鐘的名稱，會隱藏備註。
 - 透過 Android 檔案選擇器授權讀取你指定的鈴聲。App 不要求麥克風、藍牙掃描或讀取整個音樂庫的權限。

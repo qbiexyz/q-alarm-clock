@@ -5,6 +5,7 @@ import java.util.UUID
 
 internal const val MAX_TIMERS = 24
 internal const val MAX_PRESETS = 24
+internal const val MAX_TIMER_NAME = 40
 internal const val MAX_LAPS = 1_000
 internal const val MAX_TIMER_MS = 359_999_000L // 99:59:59
 
@@ -30,6 +31,61 @@ internal data class Watch(
     fun splits(): List<Long> = laps.mapIndexed { index, stamp ->
         stamp - if (index > 0) laps[index - 1] else 0L
     }
+}
+
+internal enum class LapRank { FASTEST, SLOWEST, NORMAL }
+
+// Keep the ranking and the copied results on the same snapshot, even as the
+// clock keeps running. The active, incomplete lap is not a result.
+internal class LapResults(watch: Watch) {
+    private val totals = watch.laps
+    val splits = watch.splits()
+    private val fastest = splits.minOrNull()
+    private val slowest = splits.maxOrNull()
+
+    fun rank(index: Int): LapRank = when {
+        fastest == slowest -> LapRank.NORMAL
+        splits[index] == fastest -> LapRank.FASTEST
+        splits[index] == slowest -> LapRank.SLOWEST
+        else -> LapRank.NORMAL
+    }
+
+    fun report(lap: String, time: String, total: String, rankLabel: (LapRank) -> String): String {
+        if (totals.isEmpty()) return ""
+        return buildString {
+            append("$lap\t$time\t$total")
+            splits.forEachIndexed { i, split ->
+                append("\n${i + 1}\t${stopwatchDigits(split)}\t${stopwatchDigits(totals[i])}")
+                val label = rankLabel(rank(i))
+                if (label.isNotEmpty()) append("\t$label")
+            }
+        }
+    }
+}
+
+@Serializable
+internal data class TimerPreset(val seconds: Int, val label: String = "")
+
+// Preserve the integer array of unnamed presets from earlier settings files.
+// The same duration can be used for different tasks, including a blank name.
+internal fun Book.timerPresets(): List<TimerPreset> =
+    (presets.map { TimerPreset(it) } + namedPresets).sortedBy { it.seconds }
+
+internal fun Book.withTimerPresets(items: List<TimerPreset>): Book {
+    val (unnamed, named) = items.partition { it.label.isEmpty() }
+    val durations = unnamed.map { it.seconds }
+    require(validTimerPresets(durations, named))
+    return copy(presets = durations, namedPresets = named)
+}
+
+internal fun validTimerPresets(unnamed: List<Int>, named: List<TimerPreset>): Boolean {
+    fun validSeconds(seconds: Int) = seconds * 1_000L in 1..MAX_TIMER_MS
+    return unnamed.size + named.size <= MAX_PRESETS &&
+        unnamed.all(::validSeconds) && unnamed.distinct().size == unnamed.size &&
+        named.distinct().size == named.size && named.all {
+            validSeconds(it.seconds) && it.label.length in 1..MAX_TIMER_NAME &&
+                it.label == it.label.trim() && it.label.none(Char::isISOControl)
+        }
 }
 
 @Serializable

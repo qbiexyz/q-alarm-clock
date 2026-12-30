@@ -2,6 +2,18 @@
 
 [English overview](README.md) · [繁體中文介紹](README.zh-TW.md) · [All releases / 歷次版本](https://github.com/qbiexyz/q-alarm-clock/releases)
 
+## [v1.6.0](https://github.com/qbiexyz/q-alarm-clock/releases/tag/v1.6.0)
+
+- Turning off a repeating alarm now offers a one-time skip or a lasting switch-off. Preview the whole batch, including later reminders. Restore skipped alarms and undo temporary changes from **Upcoming changes**.
+- Pick a regular time or change one date with 15- and 30-minute shortcuts. Tap a day in the weekly view, show skipped alarms, copy groups, reorder them or put off alarms last.
+- Open **Bedtime check** for the next morning’s schedule, volume, permissions and a sound test. **Alarm history** keeps up to 30 days on this device, including the route reported by Android.
+- Name timer presets, copy laps, reorder world clocks, copy a conversion and tap an hour for weather details. The forecast includes a six-hour rain summary. The optional widget alarm line marks changes.
+
+- 關閉重複鬧鐘時可選單次略過或持續關閉。整組略過會先列出同批時間，含出門提醒。在「近期調整」可恢復略過的鬧鐘或取消改時。
+- 鐘面可選固定時間或只改一次，支援前後 15、30 分鐘。未來七天可點選改時、顯示已略過。另可複製群組、拖曳排序，或將關閉的鬧鐘排後。
+- 「睡前檢查」可確認隔天排程、音量、權限及試聽。「鬧鐘紀錄」在手機保留最近 30 天的操作與 Android 回報的音訊輸出。
+- 常用計時可以命名，碼錶可複製分圈，世界時鐘能排序及複製換算。天氣新增未來六小時降雨摘要與逐時詳情。小工具可在下次鬧鐘旁標示調整。
+
 ## [v1.5.0](https://github.com/qbiexyz/q-alarm-clock/releases/tag/v1.5.0)
 
 - Edit the fixed time or just the next occurrence from the home card. Preview earlier backups, optional shifts and conflicts. Off alarms stay off. Long-press a row to skip, duplicate or delete, with undo for recent changes.

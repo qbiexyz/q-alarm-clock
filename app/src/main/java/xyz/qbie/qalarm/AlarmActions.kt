@@ -88,7 +88,7 @@ internal fun Alarm.moveOnce(slot: Slot, value: Int, now: ZonedDateTime): Alarm? 
     val target = maxOf(occurrence.toLocalDate().toEpochDay(), nextDate(value, now))
     val delta = (target - slot.day) * 1440 + value - minute
     if (delta !in -1439L..1439L) return null
-    return copy(rules = rules.copy(moveDay = slot.day, minutes = delta.toInt()))
+    return copy(rules = rules.reschedule(slot.day, delta.toInt()))
 }
 
 internal data class TimeChange(
@@ -112,7 +112,7 @@ private fun Alarm.follow(slot: Slot, minutes: Int, once: Boolean, zone: ZoneId):
     if (once) {
         val delta = dayShift * 1440 + value - minute
         if (delta !in -1439L..1439L) return null
-        return copy(rules = rules.copy(moveDay = slot.day, minutes = delta.toInt()))
+        return copy(rules = rules.reschedule(slot.day, delta.toInt()))
     }
     val total = minute + minutes
     val rollover = Math.floorDiv(total, 1440)
@@ -126,13 +126,14 @@ private fun Alarm.follow(slot: Slot, minutes: Int, once: Boolean, zone: ZoneId):
         lastDay = 0, date = if (days == 0) date + rollover else 0)
 }
 
-internal fun ClockData.timeChange(edited: Alarm, once: Boolean, now: ZonedDateTime): TimeChange {
+internal fun ClockData.timeChange(edited: Alarm, once: Boolean, now: ZonedDateTime, selected: Slot? = null): TimeChange {
     val zone = now.zone
     val wall = now.toInstant().toEpochMilli()
     val group = book.group(edited.group)
-    val after = nextSlot(edited, group, wall, zone, skipped)
+    val after = if (selected == null) nextSlot(edited, group, wall, zone, skipped)
+        else slotOn(edited, group, selected.day, wall, zone)
     val old = book.alarm(edited.id)
-    val base = slots.firstOrNull { it.alarm == edited.id }
+    val base = selected ?: slots.firstOrNull { it.alarm == edited.id }
     val simple = TimeChange(edited, after)
     if (group == null || old == null || base == null || after == null || old.group != edited.group ||
         old.days != edited.days || after.at <= base.at || old.skipIfStopped) return simple

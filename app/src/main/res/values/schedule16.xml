@@ -1,0 +1,31 @@
+<resources>
+    <string name="s16_fixed">Regular time</string>
+    <string name="s16_usual">Usually %1$s</string>
+    <string name="s16_after">In two days</string>
+    <string name="s16_group_saved">Group saved</string>
+    <string name="s16_turn_off">Turn off alarm</string>
+    <string name="s16_turn_group">Turn off group</string>
+    <string name="s16_skip">Skip next alarm</string>
+    <string name="s16_skip_group">Skip next batch</string>
+    <string name="s16_next">Resumes · %1$s</string>
+    <string name="s16_indefinite">Keep off</string>
+    <string name="s16_indef_group">Keep group off</string>
+    <string name="s16_restore">Restore</string>
+    <string name="s16_restore_group">Restore group</string>
+    <string name="s16_skipped">Skipped · %1$d</string>
+    <string name="s16_batch">Group skipped · %1$s</string>
+    <string name="s16_changed">This time only · Usually %1$s</string>
+    <string name="s16_moved">Moved to %1$s</string>
+    <string name="s16_recent">Upcoming changes</string>
+    <string name="s16_show">Show skipped</string>
+    <string name="s16_offlast">Off alarms last</string>
+    <string name="s16_copy">Duplicate group</string>
+    <string name="s16_copy_hint">Keeps sounds and backup rules. The new group starts off.</string>
+    <string name="s16_copy_name">%1$s copy</string>
+    <string name="s16_copy_done">Group copied · Off by default</string>
+    <string name="s16_up">Move group up</string>
+    <string name="s16_down">Move group down</string>
+    <string name="s16_empty">No upcoming changes</string>
+    <string name="s16_restored">Schedule restored</string>
+    <string name="s16_moved_group">%1$s · Group moved</string>
+</resources>

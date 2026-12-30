@@ -24,6 +24,8 @@ internal data class Rules(
     val forces: Set<Long> = emptySet(),
     val moveDay: Long = 0,
     val minutes: Int = 0,
+    // Preserve edits to other dates when an occurrence is moved from the agenda.
+    val moves: Map<Long, Int> = emptyMap(),
 ) {
     fun paused(day: Long) = day in skips || day in pauseFrom..pauseTo
 }
@@ -68,6 +70,7 @@ internal data class Book(
     val tone: Tone = Tone(),
     val snooze: Int = 5,
     val fade: Int = 0,
+    val namedPresets: List<TimerPreset> = emptyList(),
 ) {
     fun group(id: String) = groups.find { it.id == id }
     fun alarm(id: String) = alarms.find { it.id == id }
@@ -75,7 +78,7 @@ internal data class Book(
 }
 
 @Serializable
-internal data class Slot(val alarm: String, val day: Long, val at: Long, val manual: Boolean = false)
+internal data class Slot(val alarm: String, val day: Long, val at: Long, val manual: Boolean = false, val batch: Boolean = false)
 
 @Serializable
 internal data class Signal(
@@ -136,7 +139,7 @@ internal data class ClockData(
         fun active(slot: Slot): Slot? {
             val a = book.alarm(slot.alarm) ?: return null
             if (!slot.manual && (!a.skipIfStopped || a.group.isBlank())) return null
-            return slotOn(a, book.group(a.group), slot.day, now, zone)?.copy(manual = slot.manual)
+            return slotOn(a, book.group(a.group), slot.day, now, zone)?.copy(manual = slot.manual, batch = slot.batch)
         }
         val pending = skipped.mapNotNull(::active).sortedBy { it.at }
         val next = alarms.mapNotNull { nextSlot(it, book.group(it.group), now, zone, pending) }
@@ -185,11 +188,7 @@ private fun eligible(a: Alarm, g: Group?, day: Long): Boolean {
 }
 
 private fun occurrence(a: Alarm, g: Group?, day: Long, zone: ZoneId): ZonedDateTime {
-    val delta = when {
-        day == a.rules.moveDay -> a.rules.minutes
-        g != null && day - a.carry == g.rules.moveDay -> g.rules.minutes
-        else -> 0
-    }
+    val delta = a.rules.offset(day) ?: g?.rules?.offset(day - a.carry) ?: 0
     return shiftedTime(day, a.minute, delta, zone)
 }
 
@@ -216,7 +215,7 @@ internal data class Adjustment(val target: Long, val day: Long, val minute: Int,
 internal fun adjustment(a: Alarm, group: Group?, byGroup: Boolean, now: Long,
     zone: ZoneId = ZoneId.systemDefault(), skipped: List<Slot> = emptyList()): Adjustment? {
     val slot = nextSlot(a, group, now, zone, skipped) ?: return null
-    if (byGroup && slot.day == a.rules.moveDay) return null
+    if (byGroup && a.rules.offset(slot.day) != null) return null
     val source = if (byGroup) slot.day - a.carry else slot.day
     return Adjustment(source, slot.day, a.minute, slot.at)
 }
@@ -324,7 +323,7 @@ internal fun ClockData.restore(wall: Long, elapsed: Long, zoneChanged: Boolean, 
 internal fun ClockData.restoreSkipped(slot: Slot, wall: Long, zone: ZoneId = ZoneId.systemDefault()): ClockData {
     if (slot !in skipped || slot.at <= wall) return this
     // Restoring this occurrence wins even if a second alarm is stopped before it rings.
-    return copy(skipped = skipped - slot, restored = restored + slot.copy(manual = false)).plan(wall, zone)
+    return copy(skipped = skipped - slot, restored = restored + slot.copy(manual = false, batch = false)).plan(wall, zone)
 }
 
 internal fun ClockData.answer(key: String, action: Answer, wall: Long, zone: ZoneId = ZoneId.systemDefault()): ClockData {

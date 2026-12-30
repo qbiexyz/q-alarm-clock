@@ -47,8 +47,10 @@ class RingingActivity : ComponentActivity() {
             } else key(head.key) {
                 MaterialTheme(colorScheme = dawn) {
                     Surface(Modifier.fillMaxSize(), color = dawn.background) {
-                        RingPage(head, data, clock.output) { answer ->
-                            startService(reply(head.key, answer))
+                        RingPage(head, data, clock.output) { answer, method ->
+                            val command = reply(head.key, answer)
+                            if (method != null) command.putExtra(STOP_METHOD, method.name)
+                            startService(command)
                         }
                     }
                 }
@@ -62,7 +64,7 @@ class RingingActivity : ComponentActivity() {
         if (volumeKey(keyCode)) {
             val head = clock.state.queue.firstOrNull()
             if (event.repeatCount == 0 && head != null) {
-                startService(reply(head.key, Answer.STOP))
+                startService(reply(head.key, Answer.STOP).putExtra(STOP_METHOD, StopMethod.VOLUME.name))
             }
             return true
         }
@@ -74,7 +76,7 @@ class RingingActivity : ComponentActivity() {
 }
 
 @Composable
-private fun RingPage(signal: Signal, data: ClockData, output: String, onAnswer: (Answer) -> Unit) {
+private fun RingPage(signal: Signal, data: ClockData, output: String, onAnswer: (Answer, StopMethod?) -> Unit) {
     var confirming by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -112,13 +114,13 @@ private fun RingPage(signal: Signal, data: ClockData, output: String, onAnswer: 
     }
     val controls: @Composable () -> Unit = {
         if (!signal.timer) {
-            Button({ onAnswer(Answer.NAP) }, Modifier.fillMaxWidth().height(66.dp)) {
+            Button({ onAnswer(Answer.NAP, null) }, Modifier.fillMaxWidth().height(66.dp)) {
                 Text(tr(R.string.snooze_for, data.book.snooze), maxLines = 1, fontWeight = FontWeight.Bold,
                     autoSize = TextAutoSize.StepBased(12.sp, 21.sp))
             }
             Spacer(Modifier.height(16.dp))
-            SlideStop { onAnswer(Answer.STOP) }
-        } else Button({ onAnswer(Answer.STOP) }, Modifier.fillMaxWidth().height(66.dp)) {
+            SlideStop { onAnswer(Answer.STOP, it) }
+        } else Button({ onAnswer(Answer.STOP, null) }, Modifier.fillMaxWidth().height(66.dp)) {
             Text(tr(R.string.stop), fontSize = 21.sp)
         }
         if (group != null) TextButton({ confirming = true }, Modifier.padding(top = 16.dp)) {
@@ -148,26 +150,26 @@ private fun RingPage(signal: Signal, data: ClockData, output: String, onAnswer: 
         onDismissRequest = { confirming = false },
         title = { Text(tr(R.string.confirm_mute)) },
         text = { Text(tr(R.string.mute_info, group?.name.orEmpty())) },
-        confirmButton = { TextButton({ onAnswer(Answer.GROUP) }) { Text(tr(R.string.mute_today)) } },
+        confirmButton = { TextButton({ onAnswer(Answer.GROUP, null) }) { Text(tr(R.string.mute_today)) } },
         dismissButton = { TextButton({ confirming = false }) { Text(tr(R.string.cancel)) } }
     )
 }
 
 @Composable
-private fun SlideStop(stop: () -> Unit) {
+private fun SlideStop(stop: (StopMethod?) -> Unit) {
     val latest by rememberUpdatedState(stop)
     var value by remember { mutableFloatStateOf(0f) }
     BoxWithConstraints(Modifier.fillMaxWidth().height(66.dp).background(dawn.secondaryContainer, CircleShape)
         .semantics(mergeDescendants = true) {
             role = Role.Button
-            onClick(tr(R.string.dismiss_now)) { latest(); true }
+            onClick(tr(R.string.dismiss_now)) { latest(null); true }
         }
         .pointerInput(Unit) {
             val travel = (size.width - size.height).coerceAtLeast(1).toFloat()
             detectHorizontalDragGestures(
                 onDragCancel = { value = 0f },
                 onDragEnd = {
-                    if (value >= 0.82f) latest()
+                    if (value >= 0.82f) latest(StopMethod.SLIDE)
                     value = 0f
                 }
             ) { change, dx ->

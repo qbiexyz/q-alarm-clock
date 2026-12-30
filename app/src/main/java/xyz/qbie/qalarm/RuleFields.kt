@@ -3,7 +3,6 @@ package xyz.qbie.qalarm
 import android.app.DatePickerDialog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -13,7 +12,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
@@ -40,20 +38,23 @@ internal fun DateRow(label: String, date: Long, min: Long = LocalDate.now().toEp
 }
 
 @Composable
-internal fun RuleFields(rules: Rules, next: Adjustment?, exceptions: Boolean, set: (Rules) -> Unit) {
+internal fun RuleFields(rules: Rules, next: Adjustment?, exceptions: Boolean,
+    skip: ((Long) -> Unit)?, pending: Boolean, set: (Rules) -> Unit) {
     var mode by rememberSaveable { mutableStateOf("") }
     val today = LocalDate.now().toEpochDay()
-    val shifted = rules.moveDay == next?.target && rules.minutes != 0
+    val offset = next?.let { rules.offset(it.target) }
+    val shifted = offset != null
     val paused = rules.pauseTo >= today
     val days = (rules.forces + rules.skips).filter { it >= today }.sorted()
     val close = { mode = "" }
     Panel {
         if (next != null) {
             val value = if (shifted) {
-                val dir = if (rules.minutes < 0) tr(R.string.earlier) else tr(R.string.later)
-                tr(R.string.shifted_date, rules.moveDay.shortDate(), dir, abs(rules.minutes))
+                val dir = if (requireNotNull(offset) < 0) tr(R.string.earlier) else tr(R.string.later)
+                tr(R.string.shifted_date, next.target.shortDate(), dir, abs(offset))
             } else whenText(next.at)
-            OptionRow(tr(R.string.edit_next), value) { mode = "move" }
+            if (pending) OptionRow(tr(R.string.q15_skip_time, whenText(next.at)), tr(R.string.s16_restore)) { skip?.invoke(0) }
+            else OptionRow(tr(R.string.edit_next), value) { mode = "move" }
         }
         OptionRow(tr(R.string.vacation), if (paused) "${rules.pauseFrom.shortDate()} – ${rules.pauseTo.shortDate()}" else tr(R.string.off)) {
             mode = "pause"
@@ -63,39 +64,15 @@ internal fun RuleFields(rules: Rules, next: Adjustment?, exceptions: Boolean, se
         }
     }
     when (mode) {
-        "move" -> {
-            var advance by rememberSaveable { mutableStateOf(shifted && rules.minutes < 0) }
-            var amount by rememberSaveable {
-                mutableStateOf(if (shifted) abs(rules.minutes).toString() else "30")
+        "move" -> if (next != null) {
+            val target = next.target
+            val clear = { set(rules.cancelShift(target)); close() }
+            AlarmDial(remember(next) { Alarm(minute = next.minute) }, null, emptyList(), close, adjustment = next,
+                skipOnce = if (skip == null) null else ({ skip(target); close() }),
+                clearOnce = if (shifted) clear else null) { delta, _ ->
+                set(rules.changedTime(next, delta))
+                close()
             }
-            val minutes = (amount.toIntOrNull() ?: 0) * if (advance) -1 else 1
-            val target = next?.target
-            val at = next?.preview(minutes) ?: 0L
-            val valid = target != null && abs(minutes) in 1..1439 && at > System.currentTimeMillis()
-            AlertDialog(onDismissRequest = close, title = { Text(tr(R.string.edit_next)) }, text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FilterChip(advance, { advance = true }, { Text(tr(R.string.earlier)) })
-                        FilterChip(!advance, { advance = false }, { Text(tr(R.string.later)) })
-                    }
-                    OutlinedTextField(amount, { if (it.length <= 4 && it.all(Char::isDigit)) amount = it },
-                        singleLine = true, label = { Text(tr(R.string.minutes)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    Text(if (valid) tr(R.string.adjusted, whenText(at)) else tr(R.string.choose_future),
-                        color = if (valid) dawn.primary else dawn.error)
-                    if (exceptions && target != null && days.size < 128) TextButton({
-                        set(rules.copy(moveDay = 0, minutes = 0, skips = rules.skips.filter { it >= today }.toSet() + target,
-                            forces = rules.forces - target))
-                        close()
-                    }) { Text(tr(R.string.skip_once)) }
-                    if (shifted) TextButton({ set(rules.copy(moveDay = 0, minutes = 0)); close() }) {
-                        Text(tr(R.string.clear_change))
-                    }
-                }
-            }, confirmButton = {
-                TextButton({ set(rules.copy(moveDay = requireNotNull(target), minutes = minutes)); close() },
-                    enabled = valid) { Text(tr(R.string.apply)) }
-            }, dismissButton = { TextButton(close) { Text(tr(R.string.cancel)) } })
         }
         "pause" -> {
             var from by rememberSaveable { mutableLongStateOf(maxOf(today, rules.pauseFrom)) }

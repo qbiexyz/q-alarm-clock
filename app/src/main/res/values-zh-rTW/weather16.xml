@@ -1,0 +1,13 @@
+<resources>
+    <string name="weather16_tap_hour">點時段看詳情</string>
+    <string name="weather16_details">查看逐時詳情</string>
+    <string name="weather16_peak">未來 6 小時最高降雨機率 %1$d%%</string>
+    <string name="weather16_feels">體感溫度</string>
+    <string name="weather16_humidity">相對濕度</string>
+    <string name="weather16_wind">風速</string>
+    <string name="weather16_kmh">%1$.1f 公里/時</string>
+    <string name="weather16_chance">降雨機率</string>
+    <string name="weather16_precip">降水量</string>
+    <string name="weather16_mm">%1$.1f 毫米</string>
+    <string name="weather16_adjusted">已調整</string>
+</resources>

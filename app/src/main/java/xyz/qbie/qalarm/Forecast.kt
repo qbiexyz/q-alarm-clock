@@ -23,6 +23,7 @@ internal data class WeatherPlace(
             "&longitude=${round(longitude * 20) / 20}&timezone=$timeZone&forecast_days=6&timeformat=unixtime" +
             "&current=temperature_2m,apparent_temperature,weather_code,is_day" +
             "&hourly=temperature_2m,weather_code,precipitation_probability,is_day" +
+            ",apparent_temperature,relative_humidity_2m,precipitation,wind_speed_10m" +
             "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code,sunrise,sunset"
 }
 
@@ -78,7 +79,21 @@ internal fun sky(code: Int?, day: Boolean = true) = when (code) {
 internal data class Hour(
     val time: Long, val temp: Int, val code: Int?, val rain: Int?, val daylight: Boolean? = null,
     val tempF: Int? = null,
+    val feelsLike: Int? = null, val feelsLikeF: Int? = null,
+    val humidity: Int? = null, val precipitation: Double? = null, val windSpeed: Double? = null,
 )
+
+internal data class RainPeak(val chance: Int, val endsAt: Long?)
+
+// Each probability covers the hour ending at its timestamp. Never substitute
+// a later point for a missing hour or imply that a tied maximum is unique.
+internal fun peakRain(hours: List<Hour>, now: Long): RainPeak? {
+    val window = hours.filter { it.time > now && it.time <= now + 6 * 3600 }
+    if (window.size != 6 || window.any { it.rain.chance() == null }) return null
+    for (i in 1..window.lastIndex) if (window[i].time - window[i - 1].time != 3600L) return null
+    val max = window.maxOf { requireNotNull(it.rain) }
+    return RainPeak(max, window.singleOrNull { it.rain == max }?.time)
+}
 
 @Serializable
 internal data class Day(
@@ -105,6 +120,15 @@ internal data class Forecast(
     val tempF: Int? = null, val feelsLikeF: Int? = null,
 ) {
     fun local(time: Long) = Instant.ofEpochSecond(time).atZone(ZoneId.of(zone))
+    // Open-Meteo reports precipitation for the preceding hour. Distinguish
+    // repeated local clock readings when the UTC offset changes.
+    fun rainInterval(end: Long): String {
+        val start = local(end - 3600)
+        val finish = local(end)
+        return if (start.offset == finish.offset) "${start.format(hm)}–${finish.format(hm)}"
+        else "${start.format(hm)} (${start.offset}) – ${finish.format(hm)} (${finish.offset})"
+    }
+
     fun updatedAt() = Instant.ofEpochSecond(updated).atZone(ZoneId.systemDefault()).format(hm)
     fun today(now: Long): Day? {
         if (now - updated !in 0L until 86400L) return null
@@ -152,6 +176,10 @@ private data class Hourly(
     val time: List<Long>, val temperature_2m: List<Double?>,
     val weather_code: List<Int?>, val precipitation_probability: List<Int?>,
     val is_day: List<Int?> = emptyList(),
+    val apparent_temperature: List<Double?>? = null,
+    val relative_humidity_2m: List<Int?>? = null,
+    val precipitation: List<Double?>? = null,
+    val wind_speed_10m: List<Double?>? = null,
 )
 
 @Serializable
@@ -200,8 +228,13 @@ internal fun parseForecast(text: String, place: String, now: Long): Forecast {
         if (time <= now) return@mapIndexedNotNull null
         val temp = hourly.temperature_2m.getOrNull(i).degrees() ?: return@mapIndexedNotNull null
         val daylight = hourly.is_day.getOrNull(i)?.takeIf { it in 0..1 }?.let { it == 1 }
+        val feels = hourly.apparent_temperature?.getOrNull(i).degrees()
         Hour(time, temp.roundToInt(), hourly.weather_code.getOrNull(i), hourly.precipitation_probability.getOrNull(i).chance(),
-            daylight, fahrenheitOf(temp))
+            daylight, fahrenheitOf(temp),
+            feelsLike = feels?.roundToInt(), feelsLikeF = feels?.let(::fahrenheitOf),
+            humidity = hourly.relative_humidity_2m?.getOrNull(i)?.takeIf { it in 0..100 },
+            precipitation = hourly.precipitation?.getOrNull(i)?.takeIf { it in 0.0..1000.0 },
+            windSpeed = hourly.wind_speed_10m?.getOrNull(i)?.takeIf { it in 0.0..500.0 })
     }
     val actual = requireNotNull(current.temperature_2m.degrees())
     val feels = current.apparent_temperature.degrees()

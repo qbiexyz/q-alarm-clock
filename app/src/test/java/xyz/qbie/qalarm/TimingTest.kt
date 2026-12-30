@@ -4,6 +4,59 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TimingTest {
+    @Test fun copyOnlyCompletedLapsInOrderWithEveryTiedFastestSplit() {
+        val watch = Watch(start = 9_000L, elapsed = 5_000L, laps = listOf(1_250L, 3_750L, 5_000L))
+        val results = LapResults(watch)
+        assertEquals(
+            "分圈\t單圈\t累計\n1\t00:01.25\t00:01.25\t最快\n2\t00:02.50\t00:03.75\t最慢\n3\t00:01.25\t00:05.00\t最快",
+            results.report("分圈", "單圈", "累計") {
+                when (it) {
+                    LapRank.FASTEST -> "最快"
+                    LapRank.SLOWEST -> "最慢"
+                    LapRank.NORMAL -> ""
+                }
+            },
+        )
+        assertEquals(6_000L, watch.elapsedAt(10_000))
+        assertEquals("", LapResults(Watch()).report("Lap", "Time", "Total") { "" })
+        val tied = LapResults(Watch(laps = listOf(500L, 1_000L)))
+        assertEquals(LapRank.NORMAL, tied.rank(0))
+        assertEquals(LapRank.NORMAL, tied.rank(1))
+        assertEquals(LapRank.NORMAL, LapResults(Watch(laps = listOf(500L))).rank(0))
+    }
+
+    @Test fun namedPresetsCoexistWithLegacyDurationsAndKeepTheirNamesThroughBackup() {
+        val legacy = importSettings("""{"version":2,"settings":{"presets":[60,300,900]}}""")
+        val tea = TimerPreset(300, "泡茶")
+        val eggs = TimerPreset(300, "Eggs")
+        val updated = legacy.withTimerPresets(legacy.timerPresets() + tea + eggs)
+        assertEquals(legacy.presets, updated.presets)
+        assertEquals(listOf(TimerPreset(60), TimerPreset(300), tea, eggs, TimerPreset(900)), updated.timerPresets())
+        val restored = importSettings(updated.exportSettings())
+        assertEquals(updated, restored)
+        val reduced = restored.withTimerPresets(restored.timerPresets() - tea)
+        assertEquals(listOf(eggs), reduced.namedPresets)
+        assertEquals(legacy.presets, reduced.presets)
+        assertTrue(reduced.withTimerPresets(emptyList()).timerPresets().isEmpty())
+    }
+
+    @Test fun presetLimitsApplyAcrossBothListsAndRejectAmbiguousOrInvalidNames() {
+        val names = (1..MAX_PRESETS).map { TimerPreset(1, "Tea $it") }
+        assertTrue(validTimerPresets(emptyList(), names))
+        assertFalse(validTimerPresets(listOf(1), names))
+        assertFalse(validTimerPresets(listOf(1, 1), emptyList()))
+        assertFalse(validTimerPresets(emptyList(), listOf(names.first(), names.first())))
+        assertTrue(validTimerPresets(listOf(1), listOf(TimerPreset(359_999, "a".repeat(40)))))
+        for (bad in listOf("", " ", "Tea ", "a\nb", "a".repeat(41))) {
+            val data = Book(namedPresets = listOf(TimerPreset(60, bad)))
+            assertTrue(runCatching { importSettings(data.exportSettings()) }.isFailure)
+        }
+        for (bad in listOf(0, -1, 360_000, Int.MAX_VALUE)) {
+            assertFalse(validTimerPresets(listOf(bad), emptyList()))
+            assertFalse(validTimerPresets(emptyList(), listOf(TimerPreset(bad, "Tea"))))
+        }
+    }
+
     @Test fun stopwatchExcludesPausedTimeAndTracksCumulativeLaps() {
         val paused = Watch().toggle(1_000).lap(2_100).toggle(3_000)
         assertEquals(2_000L, paused.elapsedAt(100_000))

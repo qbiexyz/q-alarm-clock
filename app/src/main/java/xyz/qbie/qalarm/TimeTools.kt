@@ -1,5 +1,7 @@
 package xyz.qbie.qalarm
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -9,6 +11,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
@@ -38,12 +43,31 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 @Composable
+internal fun CopyClockButton(label: String, text: () -> String) {
+    val context = LocalContext.current
+    IconButton(onClick = {
+        // Android 13+ supplies its own confirmation. Only report an error here.
+        runCatching {
+            val clipboard = checkNotNull(context.getSystemService(ClipboardManager::class.java))
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, text()))
+        }.onFailure { context.message(tr(R.string.tools16_copy_failed)) }
+    }) {
+        Icon(Icons.Rounded.ContentCopy, label, modifier = Modifier.size(20.dp))
+    }
+}
+
+private fun lapLabel(rank: LapRank) = when (rank) {
+    LapRank.FASTEST -> tr(R.string.tools14_fastest)
+    LapRank.SLOWEST -> tr(R.string.tools14_slowest)
+    LapRank.NORMAL -> ""
+}
+
+@Composable
 internal fun StopwatchPage(watch: Watch, onChange: (Watch) -> Unit) {
     val running = watch.start != 0L
     var confirmReset by rememberSaveable { mutableStateOf(false) }
-    val splits = remember(watch.laps) { watch.splits() }
-    val fastest = remember(splits) { splits.minOrNull() }
-    val slowest = remember(splits) { splits.maxOrNull() }
+    val results = remember(watch.laps) { LapResults(watch) }
+    val splits = results.splits
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val sideBySide = maxHeight < 380.dp && maxWidth >= 500.dp
         val dialSize = if (sideBySide) (maxHeight - 24.dp).coerceIn(156.dp, minOf(264.dp, maxWidth * .4f))
@@ -99,10 +123,16 @@ internal fun StopwatchPage(watch: Watch, onChange: (Watch) -> Unit) {
                 if (splits.isNotEmpty()) {
                     item {
                         Row(
-                            Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp),
+                            Modifier.fillMaxWidth().padding(top = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(tr(R.string.tools14_lap), Modifier.weight(.8f))
+                            Row(Modifier.weight(.8f), verticalAlignment = Alignment.CenterVertically) {
+                                Text(tr(R.string.tools14_lap), Modifier.weight(1f, fill = false))
+                                CopyClockButton(tr(R.string.tools16_copy_laps)) {
+                                    results.report(tr(R.string.tools14_lap), tr(R.string.tools14_lap_time),
+                                        tr(R.string.tools14_total), ::lapLabel)
+                                }
+                            }
                             Text(tr(R.string.tools14_lap_time), Modifier.weight(1f), textAlign = TextAlign.End)
                             Text(tr(R.string.tools14_total), Modifier.weight(1f), textAlign = TextAlign.End)
                         }
@@ -110,11 +140,11 @@ internal fun StopwatchPage(watch: Watch, onChange: (Watch) -> Unit) {
                     items(splits.size, key = { "lap-${splits.size - it}" }) { offset ->
                         val index = splits.lastIndex - offset
                         val colors = MaterialTheme.colorScheme
-                        val (rank, color) = when {
-                            fastest == slowest -> "" to colors.onBackground
-                            splits[index] == fastest -> tr(R.string.tools14_fastest) to colors.primary
-                            splits[index] == slowest -> tr(R.string.tools14_slowest) to colors.error
-                            else -> "" to colors.onBackground
+                        val rank = results.rank(index)
+                        val color = when (rank) {
+                            LapRank.FASTEST -> colors.primary
+                            LapRank.SLOWEST -> colors.error
+                            LapRank.NORMAL -> colors.onBackground
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Row(
@@ -123,7 +153,9 @@ internal fun StopwatchPage(watch: Watch, onChange: (Watch) -> Unit) {
                         ) {
                             Column(Modifier.weight(.8f)) {
                                 Text((index + 1).toString(), color = color)
-                                if (rank.isNotBlank()) Text(rank, color = color, style = MaterialTheme.typography.labelSmall)
+                                if (rank != LapRank.NORMAL) {
+                                    Text(lapLabel(rank), color = color, style = MaterialTheme.typography.labelMedium)
+                                }
                             }
                             LapTime(splits[index], Modifier.weight(1f), color)
                             LapTime(watch.laps[index], Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant)
@@ -223,10 +255,10 @@ private fun WatchDial(watch: Watch, modifier: Modifier) {
 @Composable
 internal fun TimerPage(
     timers: List<TimerItem>,
-    presets: List<Int>,
+    presets: List<TimerPreset>,
     canSchedule: Boolean,
     onTimers: (List<TimerItem>) -> Unit,
-    onPresets: (List<Int>) -> Unit,
+    onPresets: (List<TimerPreset>) -> Unit,
 ) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -275,7 +307,9 @@ internal fun TimerPage(
             }
             if (showEditor) {
                 item(key = "presets") {
-                    TimerPresets(presets, onPresets, canStart = canSchedule && timers.size < MAX_TIMERS) { start("", it) }
+                    TimerPresets(presets, onPresets, canStart = canSchedule && timers.size < MAX_TIMERS) {
+                        start(it.label, it.seconds)
+                    }
                 }
             }
             items(timers, key = { it.id }) { timer ->
@@ -285,7 +319,9 @@ internal fun TimerPage(
             }
             if (!showEditor) {
                 item(key = "presets") {
-                    TimerPresets(presets, onPresets, canStart = canSchedule && timers.size < MAX_TIMERS) { start("", it) }
+                    TimerPresets(presets, onPresets, canStart = canSchedule && timers.size < MAX_TIMERS) {
+                        start(it.label, it.seconds)
+                    }
                 }
             }
         }
@@ -303,8 +339,8 @@ internal fun TimerPage(
 
 @Composable
 private fun TimerEditor(
-    presets: List<Int>,
-    onPresets: (List<Int>) -> Unit,
+    presets: List<TimerPreset>,
+    onPresets: (List<TimerPreset>) -> Unit,
     canSchedule: Boolean,
     onStart: (String, Int) -> Unit,
     onClose: (() -> Unit)?,
@@ -315,7 +351,8 @@ private fun TimerEditor(
     var name by rememberSaveable { mutableStateOf("") }
     val seconds = inputSeconds(hour, minute, second)
     val invalidPart = (minute.toIntOrNull() ?: 0) > 59 || (second.toIntOrNull() ?: 0) > 59
-    val saved = seconds != null && seconds in presets
+    val preset = seconds?.let { TimerPreset(it, name.trim()) }
+    val saved = preset != null && preset in presets
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (onClose != null) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -332,15 +369,17 @@ private fun TimerEditor(
             Text(tr(R.string.tools14_invalid_time), color = MaterialTheme.colorScheme.error)
         }
         OutlinedTextField(
-            value = name, onValueChange = { if (it.length <= 40) name = it },
+            value = name, onValueChange = {
+                if (it.length <= MAX_TIMER_NAME) name = it.filterNot(Char::isISOControl)
+            },
             label = { Text(tr(R.string.tools14_timer_name)) }, singleLine = true,
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FilledTonalButton(
-                enabled = seconds != null && !saved && presets.size < MAX_PRESETS,
-                onClick = { if (seconds != null) onPresets((presets + seconds).sorted()) },
+                enabled = preset != null && !saved && presets.size < MAX_PRESETS,
+                onClick = { if (preset != null) onPresets((presets + preset).sortedBy { it.seconds }) },
                 modifier = Modifier.weight(1f).heightIn(min = 54.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp),
             ) {
@@ -378,7 +417,8 @@ private fun TimeField(label: String, value: String, max: Int, modifier: Modifier
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TimerPresets(
-    presets: List<Int>, onPresets: (List<Int>) -> Unit, canStart: Boolean, start: (Int) -> Unit,
+    presets: List<TimerPreset>, onPresets: (List<TimerPreset>) -> Unit,
+    canStart: Boolean, start: (TimerPreset) -> Unit,
 ) {
     if (presets.isEmpty()) return
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -390,11 +430,12 @@ private fun TimerPresets(
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            presets.forEach { seconds ->
-                val label = presetText(seconds)
+            presets.forEach { preset ->
+                val duration = presetText(preset.seconds)
+                val label = if (preset.label.isEmpty()) duration else "${preset.label} · $duration"
                 FilledTonalButton(
                     enabled = editing || canStart,
-                    onClick = { if (editing) onPresets(presets - seconds) else start(seconds) },
+                    onClick = { if (editing) onPresets(presets - preset) else start(preset) },
                     modifier = Modifier.heightIn(min = 48.dp).semantics {
                         contentDescription = tr(if (editing) R.string.tools14_remove_preset
                             else R.string.tools14_start_preset, label)

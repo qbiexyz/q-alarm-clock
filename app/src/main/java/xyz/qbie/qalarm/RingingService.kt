@@ -15,15 +15,19 @@ class RingingService : Service() {
     private val vibrator by lazy { getSystemService(VibratorManager::class.java)?.defaultVibrator }
     private var wake: PowerManager.WakeLock? = null
     private var player: AlarmSound? = null
+    private var routeObserver: RingHistory? = null
 
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val key = intent?.getStringExtra(SIGNAL_KEY)
         val action = Answer.entries.find { it.name == intent?.action }
+        val previous = clock.state.queue.firstOrNull()?.takeIf { it.key == clock.audible }
         clock.deliver(key, action)
         val data = clock.state
         val head = data.queue.firstOrNull()
+        previous?.answerEntry(key, action, intent?.getStringExtra(STOP_METHOD), head, data.savedWall)
+            ?.let { recordAnswer(it) }
         if (head == null) {
             silence()
             if (intent?.action == DUE) {
@@ -57,11 +61,14 @@ class RingingService : Service() {
             )
         }
         player = AlarmSound(applicationContext, head, data.book.fade).also { it.play() }
+        if (!head.timer) routeObserver = RingHistory(applicationContext, head)
         return START_STICKY
     }
 
     private fun silence() {
         handler.removeCallbacksAndMessages(null)
+        routeObserver?.close()
+        routeObserver = null
         player?.close()
         player = null
         vibrator?.cancel()

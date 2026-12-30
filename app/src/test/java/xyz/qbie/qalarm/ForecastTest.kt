@@ -142,6 +142,75 @@ class ForecastTest {
         assertNull(missing.today(now)?.rain)
     }
 
+    @Test fun hourlyDetailsKeepTheSourceIndexAndCorrectFahrenheitWhenAnHourIsMissing() {
+        val text = raw.replace("\"hourly\":{", """
+            "hourly":{"apparent_temperature":[10,22.7,30,200],
+            "relative_humidity_2m":[0,99,82,101],"precipitation":[1.2,0.0,null,-1.0],
+            "wind_speed_10m":[0,13.5],
+        """.trimIndent())
+        val forecast = parseForecast(text, "test", now)
+        val first = forecast.hours.first()
+        assertEquals(23, first.feelsLike)
+        assertEquals(73, first.feelsLikeF)
+        assertEquals(99, first.humidity)
+        assertEquals(0.0, requireNotNull(first.precipitation), 0.0)
+        assertEquals(13.5, requireNotNull(first.windSpeed), 0.0)
+        val last = forecast.hours.last()
+        assertNull(last.feelsLike)
+        assertNull(last.feelsLikeF)
+        assertNull(last.humidity)
+        assertNull(last.precipitation)
+        assertNull(last.windSpeed)
+        assertEquals(forecast, Json.decodeFromString<Forecast>(Json.encodeToString(forecast)))
+    }
+
+    @Test fun earlierOfflineCacheDoesNotInventNewHourlyFields() {
+        val hour = Json.decodeFromString<Hour>("""{"time":3600,"temp":17,"code":0,"rain":0,"tempF":63}""")
+        assertEquals(Hour(3600, 17, 0, 0, tempF = 63), hour)
+        assertNull(data.remaining(now).first().humidity)
+        val missing = raw.replace("\"hourly\":{", """ "hourly":{"relative_humidity_2m":null,"precipitation":null,""")
+        assertEquals(data, parseForecast(missing, "台北市", now))
+    }
+
+    @Test fun nextSixHourPeakUsesLocalIntervalsAcrossMidnightAndIgnoresLaterRain() {
+        val late = midnight + 21 * 3600 + 30 * 60
+        val forecast = fullForecast(late)
+        val chances = listOf(0, 15, 20, 80, 30, 5, 100)
+        val hours = forecast.remaining(late).take(7).mapIndexed { i, hour -> hour.copy(rain = chances[i]) }
+        val oneAm = midnight + 25 * 3600
+        assertEquals(RainPeak(80, oneAm), peakRain(hours, late))
+        assertEquals("00:00–01:00", forecast.rainInterval(oneAm))
+        assertEquals(RainPeak(100, hours.last().time), peakRain(hours, hours.first().time))
+        assertEquals(RainPeak(0, null), peakRain(hours.map { it.copy(rain = 0) }, late))
+        assertEquals(RainPeak(80, null), peakRain(hours.map { it.copy(rain = 80) }, late))
+        assertEquals(0, forecast.today(late)?.rain)
+    }
+
+    @Test fun partialUnknownOrDuplicateHoursCannotProduceAPeak() {
+        val hours = fullForecast(now).remaining(now)
+        assertNull(peakRain(hours.take(5), now))
+        assertNull(peakRain(hours.drop(1), now))
+        for (rain in listOf(null, -1, 101)) {
+            assertNull(peakRain(listOf(hours.first().copy(rain = rain)) + hours.drop(1), now))
+        }
+        assertNull(peakRain(listOf(hours[1]) + hours.drop(1), now))
+    }
+
+    @Test fun rainIntervalMarksTheRepeatedAutumnHour() {
+        val end = Instant.parse("2026-11-01T06:00:00Z").epochSecond
+        assertEquals("01:00 (-04:00) – 01:00 (-05:00)", data.copy(zone = "America/New_York").rainInterval(end))
+    }
+
+    @Test fun alarmAdjustmentIsCompactAndOnlyAppearsOnWidgetsWithAnAlarmRow() {
+        val alarm = WidgetAlarm("明天 07:30", "出門", "已調整")
+        assertNull(alarm.line(WidgetSize(300, 120), "鬧鐘"))
+        assertEquals("明天 07:30 · 已調整", alarm.line(WidgetSize(160, 150), "鬧鐘"))
+        assertEquals("明天 07:30 · 已調整 · 出門", alarm.line(WidgetSize(320, 150), "鬧鐘"))
+        val normal = alarm.copy(adjustment = null)
+        assertEquals("明天 07:30 · 鬧鐘", normal.line(WidgetSize(160, 150), "鬧鐘"))
+        assertEquals("明天 07:30 · 出門", normal.line(WidgetSize(320, 150), "鬧鐘"))
+    }
+
     @Test fun cacheHasNoServerCoordinates() {
         val encoded = Json.encodeToString(data)
         assertFalse(encoded.contains("latitude") || encoded.contains("longitude"))
@@ -164,7 +233,9 @@ class ForecastTest {
         assertFalse(url.contains("secret"))
         assertTrue(url.contains("timeformat=unixtime"))
         assertTrue(url.contains("forecast_days=6"))
-        assertTrue(url.contains("apparent_temperature"))
+        val hourly = url.substringAfter("&hourly=").substringBefore('&').split(',')
+        assertTrue(hourly.containsAll(listOf("apparent_temperature", "relative_humidity_2m",
+            "precipitation", "wind_speed_10m", "precipitation_probability")))
         assertTrue(url.contains("sunrise,sunset"))
     }
 

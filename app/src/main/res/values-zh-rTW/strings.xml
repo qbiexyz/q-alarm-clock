@@ -152,9 +152,6 @@
     <string name="edit_next">只改下一次</string>
     <string name="vacation">休假暫停</string>
     <string name="exceptions">例外日期</string>
-    <string name="minutes">分鐘</string>
-    <string name="adjusted">調整後  %1$s</string>
-    <string name="choose_future">請選擇未來時間</string>
     <string name="skip_once">略過這次</string>
     <string name="clear_change">取消調整</string>
     <string name="start">開始</string>

@@ -8,9 +8,11 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -19,9 +21,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -213,10 +217,23 @@ private fun ForecastView(data: Forecast, now: Long, state: Weather, open: (Strin
     }
     val hours = data.remaining(now)
     if (hours.isNotEmpty()) Panel {
+        var selectedHour by rememberSaveable(state.selected, data.place, data.zone) { mutableLongStateOf(0L) }
         val localTime = data.local(now)
         val offset = if (localTime.offset != localTime.withZoneSameInstant(ZoneId.systemDefault()).offset)
             " · UTC" + localTime.offset.id.replace("Z", "+00:00") else ""
-        ForecastHeading(tr(R.string.weather14_hourly) + offset)
+        ForecastHeading(tr(R.string.weather14_hourly) + offset, tr(R.string.weather16_tap_hour))
+        if (!cached) peakRain(hours, now)?.let { peak ->
+            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(tr(R.string.weather16_peak, peak.chance), color = dawn.secondary, fontSize = 14.sp)
+                peak.endsAt?.let { end ->
+                    val interval = data.rainInterval(end)
+                    val tomorrow = data.local(end - 3600).toLocalDate() > localTime.toLocalDate()
+                    Text(if (tomorrow) tr(R.string.weather14_midnight, interval) else interval,
+                        color = dawn.onSurfaceVariant, fontSize = 14.sp)
+                }
+            }
+        }
         val events = data.solarEvents(now)
         key(data.place, data.zone) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 6.dp, end = 6.dp, bottom = 8.dp)) {
@@ -230,11 +247,15 @@ private fun ForecastView(data: Forecast, now: Long, state: Weather, open: (Strin
                     val midnight = local.hour == 0
                     val label = if (midnight) tr(R.string.weather14_midnight, local.format(hm)) else local.format(hm)
                     HourColumn(label, kind.icon, kind.title,
-                        state.temperature(hour.temp, hour.tempF), hour.rain?.let { "$it%" } ?: "—", midnight = midnight)
+                        state.temperature(hour.temp, hour.tempF), hour.rain?.let { "$it%" } ?: "—", midnight = midnight,
+                        onClick = { selectedHour = hour.time })
                     from = hour.time
                 }
                 for (event in events) if (event.time > from) SolarColumn(data, event)
             }
+        }
+        hours.firstOrNull { it.time == selectedHour }?.let {
+            HourDetails(data, it, state, cached) { selectedHour = 0L }
         }
     }
     val upcoming = data.upcoming(now)
@@ -276,9 +297,12 @@ private fun SolarColumn(data: Forecast, event: SolarEvent) {
 }
 
 @Composable
-private fun ForecastHeading(title: String) {
-    Text(title, Modifier.padding(start = 16.dp, top = 6.dp, bottom = 4.dp),
-        color = dawn.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+private fun ForecastHeading(title: String, hint: String? = null) {
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(title, color = dawn.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        if (hint != null) Text(hint, color = dawn.primary, fontSize = 13.sp)
+    }
 }
 
 @Composable
@@ -291,8 +315,10 @@ private fun RowScope.ForecastCell(value: String, weight: Float, alignment: TextA
 
 @Composable
 private fun HourColumn(time: String, icon: Int, description: String, title: String, rain: String,
-    midnight: Boolean = false, solar: Boolean = false, sunset: Boolean = false) {
-    Column(Modifier.widthIn(min = if (midnight || !is24h) 78.dp else 62.dp).padding(horizontal = 4.dp),
+    midnight: Boolean = false, solar: Boolean = false, sunset: Boolean = false, onClick: (() -> Unit)? = null) {
+    val action = if (onClick == null) Modifier else Modifier.clip(RoundedCornerShape(12.dp))
+        .clickable(role = Role.Button, onClickLabel = tr(R.string.weather16_details), onClick = onClick)
+    Column(Modifier.widthIn(min = if (midnight || !is24h) 78.dp else 62.dp).then(action).padding(horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(time, fontSize = 13.sp, color = if (midnight || solar) dawn.primary else dawn.onSurfaceVariant)
         Image(painterResource(icon), if (solar) null else description,
@@ -300,6 +326,40 @@ private fun HourColumn(time: String, icon: Int, description: String, title: Stri
         Text(title, fontWeight = FontWeight.Medium, color = if (solar) dawn.primary else dawn.onSurface)
         Text(rain, color = dawn.secondary, fontSize = 13.sp)
     }
+}
+
+@Composable
+private fun HourDetails(data: Forecast, hour: Hour, state: Weather, cached: Boolean, close: () -> Unit) {
+    val local = data.local(hour.time)
+    val kind = sky(hour.code, hour.daylight ?: (local.hour in 6..17))
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("${shortDay(local.toLocalDate())} · ${local.format(hm)}") },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (cached) Text(tr(R.string.weather15_cached, data.updatedAt()), color = dawn.secondary)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Image(painterResource(kind.icon), null, Modifier.size(36.dp))
+                    Text(state.temperature(hour.temp, hour.tempF) + state.unit.last(), fontSize = 24.sp,
+                        color = dawn.onSurface)
+                    Text(kind.title)
+                }
+                hour.feelsLike?.let {
+                    StatusLine(tr(R.string.weather16_feels), state.temperature(it, hour.feelsLikeF) + state.unit.last())
+                }
+                hour.humidity?.let { StatusLine(tr(R.string.weather16_humidity), "$it%") }
+                hour.windSpeed?.let { StatusLine(tr(R.string.weather16_wind), tr(R.string.weather16_kmh, it)) }
+                if (hour.rain != null || hour.precipitation != null) {
+                    HorizontalDivider()
+                    Text(data.rainInterval(hour.time), color = dawn.primary, fontWeight = FontWeight.Medium)
+                    hour.rain?.let { StatusLine(tr(R.string.weather16_chance), "$it%") }
+                    hour.precipitation?.let { StatusLine(tr(R.string.weather16_precip), tr(R.string.weather16_mm, it)) }
+                }
+            }
+        },
+        confirmButton = { TextButton(close) { Text(tr(R.string.weather14_close)) } },
+    )
 }
 
 @Composable

@@ -1,17 +1,33 @@
 # Q Dawn — Alarm Clock for Android
 
-**English** · [繁體中文](README.zh-TW.md) · Android 13+ · 2.93 MB APK · [MIT](LICENSE)
+**English** · [繁體中文](README.zh-TW.md) · Android 13+ · 3.12 MB APK · [MIT](LICENSE)
 
 **Keep your headphones connected. Wake up to your phone.**
 
 Q Dawn (Q晨響) gives the phone speaker priority for alarms, even with Bluetooth headphones connected. Set a few backup alarms for a hard morning. When you dismiss the first one, Q Dawn can skip the backups and still remind you to leave.
 
-[**Download v1.5.0 APK**](https://github.com/qbiexyz/q-alarm-clock/releases/download/v1.5.0/q-alarm-clock-1.5.0.apk) · [Release & SHA-256](https://github.com/qbiexyz/q-alarm-clock/releases/tag/v1.5.0) · [What’s new](CHANGELOG.md) · [Speaker compatibility](COMPATIBILITY.md)
+[**Download v1.6.0 APK**](https://github.com/qbiexyz/q-alarm-clock/releases/download/v1.6.0/q-alarm-clock-1.6.0.apk) · [Release & SHA-256](https://github.com/qbiexyz/q-alarm-clock/releases/tag/v1.6.0) · [What’s new](CHANGELOG.md) · [Speaker compatibility](COMPATIBILITY.md)
 
 <p>
   <img src="docs/en/alarms.png" width="31%" alt="Grouped alarms with names, notes and the next scheduled time">
   <img src="docs/en/ring.png" width="31%" alt="Ringing screen with an audio route, snooze button and slide to dismiss">
   <img src="docs/en/dial.png" width="31%" alt="Drag the hands or switch to the keyboard to set an alarm in 12-hour time">
+</p>
+
+## A different start tomorrow
+
+When switching off a repeating alarm, choose **Skip next alarm** or **Keep off**. Skipping leaves the switch on. Review every time in a group before choosing **Skip next batch**, including overnight alarms and independent reminders. Use **I’m awake** instead to keep the departure reminder. Switching a group off and back on can rearm its skipped backups. Use **Restore** to bring back a specific occurrence.
+
+- **Upcoming changes** appears only when needed. Move 7:00 to 7:20 and skip it. Restore the occurrence to keep 7:20, then cancel the time change to return to 7:00. Past times never replay.
+- In **Next 7 days**, tap a date’s alarm to adjust it or show skipped alarms to restore them. Use the 15- and 30-minute dial shortcuts or set a one-off alarm for tomorrow or the day after.
+- Long-press a group name to reorder. Duplicates keep times, sounds and backup rules and start off. Use the home card menu to put disabled alarms last.
+- **Bedtime check** covers the schedule until the next local noon, permissions, volume and sound preview. **Alarm history** keeps 30 days of actions and Android-reported audio routes on this device.
+- Name timer presets, copy lap times or a world time conversion and drag cities to reorder. Tap an hourly forecast for details and view the six-hour rain outlook.
+
+<p>
+  <img src="docs/en/skip.png" width="31%" alt="Review every alarm before skipping one batch">
+  <img src="docs/en/changes.png" width="31%" alt="Restore a skipped alarm even after closing the app">
+  <img src="docs/en/bedtime.png" width="31%" alt="Check the next alarm, permissions and alarm volume before bed">
 </p>
 
 ## Try the speaker before bedtime

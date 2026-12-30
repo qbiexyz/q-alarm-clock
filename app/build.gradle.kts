@@ -15,8 +15,8 @@ android {
         applicationId = "xyz.qbie.qalarm"
         minSdk = 33
         targetSdk = 37
-        versionCode = 7
-        versionName = "1.5.0"
+        versionCode = 8
+        versionName = "1.6.0"
     }
     buildFeatures {
         compose = true

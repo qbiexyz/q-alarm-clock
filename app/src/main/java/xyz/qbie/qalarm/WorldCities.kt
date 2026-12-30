@@ -79,7 +79,7 @@ internal fun addWorldCity(ids: List<String>, newId: String, canonical: (String) 
 
 internal fun moveWorldCity(ids: List<String>, index: Int, step: Int): List<String> {
     val target = index + step
-    if (index !in ids.indices || target !in ids.indices) return ids
+    if (step == 0 || index !in ids.indices || target !in ids.indices) return ids
     return ids.toMutableList().apply { add(target, removeAt(index)) }
 }
 
@@ -106,6 +106,17 @@ internal fun worldDifference(time: ZonedDateTime, local: ZonedDateTime): Int =
 
 internal fun worldOffset(offset: ZoneOffset): String =
     if (offset == ZoneOffset.UTC) "UTC" else "UTC${offset.id}"
+
+// Start with the chosen reference, then local time and the saved order.
+// Keep the offset to distinguish two occurrences of a repeated wall time.
+internal fun worldReport(
+    instant: Instant, source: String, localId: String, cities: List<String>,
+    canonical: (String) -> String, name: (String) -> String,
+    english: Boolean = englishUi, format: DateTimeFormatter = hm,
+): String = (listOf(source, localId) + cities).distinctBy(canonical).joinToString("\n") { id ->
+    val time = instant.atZone(ZoneId.of(id))
+    "${name(id)} · ${worldDate(time, english, includeYear = true)}  ${worldTime(time, format)} (${worldOffset(time.offset)})"
+}
 
 internal fun isSummerTime(time: ZonedDateTime) = time.zone.rules.isDaylightSavings(time.toInstant())
 

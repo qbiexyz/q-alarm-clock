@@ -1,0 +1,6 @@
+<resources>
+    <string name="tools16_copy_laps">Copy laps</string>
+    <string name="tools16_copy_conversion">Copy conversion</string>
+    <string name="tools16_copy_failed">Couldn’t copy. Try again.</string>
+    <string name="tools16_reorder">Hold and drag to reorder</string>
+</resources>

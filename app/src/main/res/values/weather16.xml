@@ -1,0 +1,13 @@
+<resources>
+    <string name="weather16_tap_hour">Tap an hour</string>
+    <string name="weather16_details">Show hourly details</string>
+    <string name="weather16_peak">Next 6h · Peak rain chance %1$d%%</string>
+    <string name="weather16_feels">Feels like</string>
+    <string name="weather16_humidity">Humidity</string>
+    <string name="weather16_wind">Wind</string>
+    <string name="weather16_kmh">%1$.1f km/h</string>
+    <string name="weather16_chance">Rain chance</string>
+    <string name="weather16_precip">Precipitation</string>
+    <string name="weather16_mm">%1$.1f mm</string>
+    <string name="weather16_adjusted">Adjusted</string>
+</resources>

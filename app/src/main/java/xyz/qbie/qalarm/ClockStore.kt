@@ -22,6 +22,7 @@ class ClockApp : Application() {
     override fun onCreate() {
         super.onCreate()
         initDisplay(this)
+        pruneAlarmHistory(this)
         // Time-format changes do not always send ACTION_TIME_CHANGED (e.g. multi-window).
         contentResolver.registerContentObserver(Settings.System.getUriFor(Settings.System.TIME_12_24),
             false, object : android.database.ContentObserver(android.os.Handler(mainLooper)) {
@@ -91,6 +92,14 @@ internal class ClockStore(private val app: Context) {
     var folded by mutableStateOf(prefs.getStringSet("folded", null).orEmpty().toSet())
         private set
 
+    var offLast by mutableStateOf(prefs.getBoolean("offLast", false))
+        private set
+
+    fun sortOffLast(value: Boolean) {
+        offLast = value
+        prefs.edit { putBoolean("offLast", value) }
+    }
+
     fun fold(id: String) {
         val ids = state.book.groups.map { it.id }.toSet()
         folded = (if (id in folded) folded - id else folded + id).intersect(ids)
@@ -122,7 +131,7 @@ internal class ClockStore(private val app: Context) {
         check(alarmOk && timerOk)
     }
 
-    private fun save(value: ClockData, force: Boolean = false, delivering: Boolean = false) {
+    private fun save(value: ClockData, force: Boolean = false, delivering: Boolean = false, logChanges: Boolean = true) {
         val old = state
         if (old.book != value.book || old.naps != value.naps || old.skipped != value.skipped ||
             old.queue != value.queue) pendingUndo = null
@@ -130,6 +139,7 @@ internal class ClockStore(private val app: Context) {
             savedElapsed = SystemClock.elapsedRealtime())
         prefs.edit { putString("snapshot", clockJson.encodeToString(next)) }
         state = next
+        if (logChanges) recordHistoryChanges(app, old, next)
         val replay = !delivering && next.queue.isNotEmpty() && audible.isEmpty()
         if (force || replay || scheduleFailed || old.nextWall() != next.nextWall() ||
             old.nextTimer() != next.nextTimer()) {
@@ -137,7 +147,9 @@ internal class ClockStore(private val app: Context) {
         }
         runCatching { notices.refresh(old, next, force) }
         if (force || old.nextWall() != next.nextWall() ||
-            (old.book != next.book && old.nextAlarm()?.title != next.nextAlarm()?.title)) {
+            (old.book != next.book || old.skipped != next.skipped) &&
+            (old.nextAlarm()?.title != next.nextAlarm()?.title ||
+                old.hasUpcomingChanges(old.savedWall) != next.hasUpcomingChanges(next.savedWall))) {
             runCatching { MorningWidget.render(app, next) }
         }
         if (!delivering && audible.isNotBlank() && next.queue.firstOrNull()?.key != audible) {
@@ -162,10 +174,10 @@ internal class ClockStore(private val app: Context) {
         save(data, force = true, delivering = true)
     }
 
-    fun changeBook(reset: Set<String> = emptySet(), change: (Book) -> Book) {
+    fun changeBook(reset: Set<String> = emptySet(), logChanges: Boolean = true, change: (Book) -> Book) {
         val wall = System.currentTimeMillis()
         val current = state.collectDue(wall, SystemClock.elapsedRealtime())
-        save(current.updated(change(current.book), wall, reset))
+        save(current.updated(change(current.book), wall, reset), logChanges = logChanges)
     }
 
     fun action(message: String, change: (ClockData, Long) -> ClockData?) {
